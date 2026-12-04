@@ -284,6 +284,22 @@ export async function prepareCsv(text: string, onProgress?: ProgressFn, opts: Pr
   };
 }
 
+/**
+ * Counts-only record of what the importer had to fix, stored with the upload
+ * so staff can see which exports cause trouble. Never includes values.
+ */
+export function cleanupSummary(p: Prepared) {
+  const tally = <K extends string>(fs: Finding<K>[]) => Object.fromEntries(fs.map((f) => [f.kind, f.count]));
+  return {
+    date_order: p.dateOrder.relevant ? p.dateOrder.order : null,
+    date_order_reason: p.dateOrder.relevant ? (p.dateOrder.overridden ? "chosen" : p.dateOrder.reason) : null,
+    corrections: tally(p.corrections),
+    warnings: tally(p.warnings),
+    skipped: { ...p.skipped },
+    title_merges: Object.keys(p.titleMerges).length,
+  };
+}
+
 export function fileFingerprint(bytes: ArrayBuffer): Promise<string> {
   return sha256Hex(bytes);
 }

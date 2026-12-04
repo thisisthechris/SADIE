@@ -72,6 +72,7 @@ def _batch_json(batch: UploadBatch) -> dict:
         "created_at": batch.created_at,
         "completed_at": batch.completed_at,
         "undone_at": batch.undone_at,
+        "cleanup": batch.cleanup,
     }
 
 
@@ -137,6 +138,7 @@ def uploads(request):
         file_fingerprint=data["file_fingerprint"],
         file_label=data.get("file_label", ""),
         skipped_count=data["skipped_count"],
+        cleanup=data.get("cleanup") or {},
     )
     return Response(_batch_json(batch), status=status.HTTP_201_CREATED)
 

@@ -35,6 +35,9 @@ class UploadBatch(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     completed_at = models.DateTimeField(null=True, blank=True)
     undone_at = models.DateTimeField(null=True, blank=True)
+    # Counts-only record of what the browser had to tidy up (date order, fixes,
+    # warnings, skip reasons), to see which exports cause trouble. No values.
+    cleanup = models.JSONField(default=dict, blank=True)
 
     class Meta:
         ordering = ["-created_at"]

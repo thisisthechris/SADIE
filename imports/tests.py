@@ -265,16 +265,34 @@ class MessyInputTest(TestCase):
         self.assertEqual(infer_date_order([("03/04/26", None)]), "dmy")
 
     def test_match_header_ignores_case_order_and_extras(self):
-        header = ["event date", "EMAIL", "Postcode", "Event Name", "Order_ID", "First_Name", "Last_Name",
-                  "Ticket_Type", "Quantity", "Ticket_Price", "Purchase_Date", "Attendance_Status", "Notes"]
+        header = [
+            "event date",
+            "EMAIL",
+            "Postcode",
+            "Event Name",
+            "Order_ID",
+            "First_Name",
+            "Last_Name",
+            "Ticket_Type",
+            "Quantity",
+            "Ticket_Price",
+            "Purchase_Date",
+            "Attendance_Status",
+            "Notes",
+        ]
         match = match_header(header)
         self.assertIs(match.parser, parse_eventbrite_row)
         self.assertEqual(match.rename["event date"], "Event_Date")
         self.assertIsNone(match_header(header[1:]))
 
     def test_status_variants(self):
-        row = {"Event_Name": "Show", "Event_Date": "2026-10-27", "Email": "a@example.com", "Postcode": "PL1 1AA",
-               "Quantity": "2"}
+        row = {
+            "Event_Name": "Show",
+            "Event_Date": "2026-10-27",
+            "Email": "a@example.com",
+            "Postcode": "PL1 1AA",
+            "Quantity": "2",
+        }
         for status, attended in (("Checked In", 2), ("attended", 2), ("PARTIAL", 2), ("no show", 0)):
             booking = parse_eventbrite_row({**row, "Attendance_Status": status}, "PC")
             self.assertEqual(booking.attended_count, attended, status)

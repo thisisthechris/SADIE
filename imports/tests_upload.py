@@ -66,6 +66,33 @@ class UploadApiTest(TestCase):
         r = self.client.post(f"/api/uploads/{batch_id}/rows/", {"rows": rows}, format="json")
         return batch_id, r
 
+    def test_cleanup_counts_are_stored(self, _rebuild):
+        cleanup = {
+            "date_order": "mdy",
+            "date_order_reason": "month-over-12",
+            "corrections": {"postcode-spacing": 62, "status-synonym": 3},
+            "warnings": {"purchase-after-event": 1},
+            "skipped": {"missing or invalid date": 2},
+            "title_merges": 1,
+        }
+        r = self._create(cleanup=cleanup)
+        self.assertEqual(r.status_code, 201, r.content)
+        self.assertEqual(UploadBatch.objects.get(pk=r.json()["id"]).cleanup, cleanup)
+        self.assertEqual(self._create(force=True).json()["cleanup"], {})
+
+    def test_cleanup_rejects_anything_but_counts(self, _rebuild):
+        for bad in (
+            {"corrections": {"postcode-spacing": "jane@example.com"}},
+            {"corrections": {"jane@example.com": 1}},
+            {"examples": ["PL4 5HN"]},
+            {"date_order": "ymd"},
+            {"warnings": {"far-dates": True}},
+            {"title_merges": -1},
+        ):
+            r = self._create(cleanup=bad, force=True)
+            self.assertEqual(r.status_code, 400, bad)
+        self.assertFalse(UploadBatch.objects.exists())
+
     def test_full_lifecycle_stores_server_hash_only(self, _rebuild):
         batch_id, r = self._upload([row(), row(client_hash=client_hash("bob@example.com"), attended_count=0)])
         self.assertEqual(r.status_code, 200, r.content)

@@ -109,6 +109,16 @@ describe("Upload page", () => {
       expect(everything).not.toContain(pii);
     }
     expect(everything).toContain('"postcode_sector":"PL4 5"');
+    // Only counts of what was tidied up are recorded with the batch.
+    const created = JSON.parse(sent[0][1]);
+    expect(created.cleanup).toEqual({
+      date_order: null,
+      date_order_reason: null,
+      corrections: {},
+      warnings: {},
+      skipped: {},
+      title_merges: 0,
+    });
   });
 
   it("explains unrecognised files", async () => {

@@ -13,8 +13,8 @@ SECURITY: Name/Email columns are read here and turned into a salted SHA-256
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
 from collections.abc import Iterable
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from pathlib import Path

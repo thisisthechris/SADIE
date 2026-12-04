@@ -5,7 +5,7 @@ import { api, ApiError } from "../lib/api";
 import { EXPORT_GUIDE, UPLOAD } from "../lib/copy";
 import { FORMATS, type UploadRow } from "../lib/upload/formats";
 import type { DateOrder } from "../lib/upload/dates";
-import { chunk, fileFingerprint, type Prepared, type PrepareOptions } from "../lib/upload/prepare";
+import { chunk, cleanupSummary, fileFingerprint, type Prepared, type PrepareOptions } from "../lib/upload/prepare";
 import { decodeText, isXlsx, xlsxToCsv } from "../lib/upload/xlsx";
 import { prepareInWorker } from "../lib/upload/runPrepare";
 import { toIsoDate } from "../lib/filters";
@@ -172,6 +172,7 @@ export default function Upload() {
           file_fingerprint: fingerprint,
           file_label: fileName.slice(0, 120),
           skipped_count: prepared.skippedCount,
+          cleanup: cleanupSummary(prepared),
           force,
         },
       });

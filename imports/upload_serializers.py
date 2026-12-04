@@ -89,6 +89,38 @@ class UploadRowSerializer(serializers.Serializer):
         return attrs
 
 
+_CLEANUP_KEY_RE = re.compile(r"^[a-z][a-z -]{0,40}$")
+_CLEANUP_COUNT_GROUPS = ("corrections", "warnings", "skipped")
+_DATE_ORDER_REASONS = {"day-over-12", "month-over-12", "purchase-before-event", "uk-default", "mixed", "chosen"}
+
+
+def _is_count(n, upper: int) -> bool:
+    return isinstance(n, int) and not isinstance(n, bool) and 0 <= n <= upper
+
+
+def _validate_cleanup(value):
+    """Counts only, e.g. {"date_order": "mdy", "corrections": {"postcode-spacing": 3}}. Anything else is rejected."""
+    if not isinstance(value, dict):
+        raise serializers.ValidationError("Must be an object.")
+    allowed = {"date_order", "date_order_reason", "title_merges", *_CLEANUP_COUNT_GROUPS}
+    if set(value) - allowed:
+        raise serializers.ValidationError(f"Unexpected keys: {', '.join(sorted(set(value) - allowed))}")
+    if value.get("date_order") not in (None, "dmy", "mdy"):
+        raise serializers.ValidationError("date_order must be 'dmy' or 'mdy'.")
+    if value.get("date_order_reason") not in (None, *_DATE_ORDER_REASONS):
+        raise serializers.ValidationError("Unknown date_order_reason.")
+    if not _is_count(value.get("title_merges", 0), 10_000):
+        raise serializers.ValidationError("title_merges must be a count.")
+    for group in _CLEANUP_COUNT_GROUPS:
+        counts = value.get(group, {})
+        if not isinstance(counts, dict) or len(counts) > 20:
+            raise serializers.ValidationError(f"{group} must be an object of counts.")
+        for key, n in counts.items():
+            if not _CLEANUP_KEY_RE.match(key) or not _is_count(n, 10_000_000):
+                raise serializers.ValidationError(f"{group} must map short names to counts.")
+    return value
+
+
 class UploadBatchCreateSerializer(serializers.Serializer):
     organisation = serializers.IntegerField()
     source_format = serializers.CharField(max_length=60)
@@ -96,6 +128,7 @@ class UploadBatchCreateSerializer(serializers.Serializer):
     file_label = serializers.CharField(max_length=120, required=False, allow_blank=True)
     skipped_count = serializers.IntegerField(min_value=0, default=0)
     force = serializers.BooleanField(default=False)
+    cleanup = serializers.JSONField(required=False, default=dict, validators=[_validate_cleanup])
 
     def validate_file_label(self, value):
         # File names sometimes contain a person's name or email; drop rather than reject.
