@@ -144,5 +144,33 @@ describe("Upload page", () => {
     expect(await screen.findByText(/None of the 1 rows could be used/)).toBeInTheDocument();
     expect(screen.getByText(/missing or invalid date \(e\.g\. "soon"\)/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Upload 0 bookings/ })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /Download the skipped rows/ })).toBeInTheDocument();
+  });
+
+  it("shows sample rows, offers to merge look-alike event names, and warns about overlapping uploads", async () => {
+    apiMock.mockImplementation((path: string) => {
+      if (path === "/api/uploads/organisations/") return Promise.resolve({ results: [{ id: 3, name: "Theatre Royal Plymouth" }] });
+      if (path === "/api/uploads/") return Promise.resolve({ results: [{ ...BATCH, file_label: "october.csv" }] });
+      return Promise.resolve({ weeks_with_data: 0, gap_weeks: 52, calendar: [] });
+    });
+    renderPage();
+    const input = await fileInput();
+    await waitFor(() => expect(apiMock).toHaveBeenCalledWith("/api/uploads/", expect.anything()));
+    const text = [
+      header,
+      "EVB-1,Artist Talk,2026-11-03,Jane,Doe,jane@example.com,PL4 5HN,GA,2,8.00,2026-10-20,Attended",
+      "EVB-2,Artist Talk,2026-11-03,Bob,Smith,bob@example.com,PL1 2AB,GA,1,8.00,2026-10-21,Attended",
+      "EVB-3,Artist Tallk,2026-11-03,Al,Lee,al@example.com,PL1 2AB,GA,1,8.00,2026-10-21,Attended",
+    ].join("\n");
+    fireEvent.change(input, { target: { files: [csvFile(text)] } });
+
+    expect(await screen.findByText(/How we've read your file/)).toBeInTheDocument();
+    expect(screen.getAllByRole("cell", { name: "3 Nov 2026" })).toHaveLength(3);
+    expect(screen.getByText(/This file overlaps an earlier upload/)).toBeInTheDocument();
+    expect(screen.getByText(/october\.csv/)).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: /Merge into “Artist Talk”/ }));
+    expect(await screen.findByText(/Merged “Artist Tallk” into “Artist Talk”/)).toBeInTheDocument();
+    expect(screen.queryByRole("cell", { name: "Artist Tallk" })).not.toBeInTheDocument();
   });
 });

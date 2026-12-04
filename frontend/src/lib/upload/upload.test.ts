@@ -1,10 +1,12 @@
+import { deflateRawSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 import { parseCsv } from "./csv";
 import { inferDateOrder } from "./dates";
 import { FORMATS, detectFormat, toIsoDate } from "./formats";
 import { clientHash } from "./hash";
 import { postcodeSector } from "./postcode";
-import { chunk, maskEmail, prepareCsv } from "./prepare";
+import { chunk, maskEmail, prepareCsv, suggestTitleMerges } from "./prepare";
+import { decodeText, xlsxToCsv } from "./xlsx";
 
 // Shared with imports/tests_hashing.py — change both together.
 const CLIENT_VECTOR = "19c168e17a9846400f8072d2841c3a3e36d7b2592e5179a5671a52f93ffc1bf2";
@@ -213,6 +215,54 @@ describe("prepareCsv", () => {
     expect(p.skipExamples).toEqual({ "missing or invalid date": ["2026-13-45"] });
   });
 
+  it("treats booking states like Confirmed as not attended without flagging them", async () => {
+    const result = await prepareCsv(usDates("8/28/26", "8/1/26", "Confirmed"));
+    if (!result.ok) throw new Error();
+    expect(result.prepared.rows[0].attended_count).toBe(0);
+    expect(result.prepared.warnings).toEqual([]);
+  });
+
+  const titled = (...titles: string[]) =>
+    csv(
+      fmt("eventbrite"),
+      ...titles.map((t, i) => [`EVB-${i}`, t, "2026-03-01", "A", "B", `p${i}@example.com`, "PL1 1AA", "GA", "1", "5", "", "Attended"]),
+    );
+
+  it("unifies event names that differ only in capitals or spacing", async () => {
+    const result = await prepareCsv(titled("Artist Talk", "artist  talk ", "Artist Talk"));
+    if (!result.ok) throw new Error();
+    expect(result.prepared.rows.map((r) => r.event_title)).toEqual(["Artist Talk", "Artist Talk", "Artist Talk"]);
+    expect(result.prepared.corrections).toContainEqual({ kind: "event-names", count: 1, examples: ["“artist  talk” → “Artist Talk”"] });
+  });
+
+  it("suggests merging typo'd event names and applies the merge when asked", async () => {
+    const text = titled("Artist Talk", "Artist Talk", "Artist Tallk");
+    const first = await prepareCsv(text);
+    if (!first.ok) throw new Error();
+    expect(first.prepared.titleSuggestions).toEqual([{ from: "Artist Tallk", to: "Artist Talk", fromCount: 1, toCount: 2 }]);
+    const merged = await prepareCsv(text, undefined, { titleMerges: { "Artist Tallk": "Artist Talk" } });
+    if (!merged.ok) throw new Error();
+    expect(new Set(merged.prepared.rows.map((r) => r.event_title))).toEqual(new Set(["Artist Talk"]));
+    expect(merged.prepared.titleSuggestions).toEqual([]);
+  });
+
+  it("doesn't suggest merging numbered sessions", () => {
+    expect(suggestTitleMerges(new Map([["Workshop 1", 3], ["Workshop 2", 3], ["Kids' Day", 1], ["Kids Day", 4]]))).toEqual([
+      { from: "Kids' Day", to: "Kids Day", fromCount: 1, toCount: 4 },
+    ]);
+  });
+
+  it("offers the skipped rows back, untouched, with the reason", async () => {
+    const result = await prepareCsv(eventbrite);
+    if (!result.ok) throw new Error();
+    const lines = result.prepared.skippedFile!.trim().split("\r\n");
+    expect(lines[0]).toBe(`Why_Skipped,${fmt("eventbrite").join(",")}`);
+    expect(lines.slice(1).map((l) => l.split(",")[0])).toEqual(["missing email", "missing or invalid postcode"]);
+    expect(lines[2]).toContain("x@example.com,nowhere");
+    // Kept on the device only: never part of the upload rows.
+    expect(JSON.stringify(result.prepared.rows)).not.toContain("x@example.com");
+  });
+
   it("returns the header when the format isn't recognised", async () => {
     expect(await prepareCsv("Email,Postcode\nx@y.z,PL1 1AA")).toEqual({ ok: false, header: ["Email", "Postcode"] });
   });
@@ -222,5 +272,82 @@ describe("helpers", () => {
   it("masks emails for on-screen examples and chunks arrays", () => {
     expect(maskEmail("jane.doe@example.co.uk")).toBe("j•••@e•••.co.uk");
     expect(chunk([1, 2, 3, 4, 5], 2)).toEqual([[1, 2], [3, 4], [5]]);
+  });
+});
+
+/** Build a minimal .xlsx (zip of XML parts), deflating like Excel does. */
+function makeXlsx(files: Record<string, string>): ArrayBuffer {
+  const enc = new TextEncoder();
+  const locals: Uint8Array[] = [];
+  const centrals: Uint8Array[] = [];
+  let offset = 0;
+  for (const [name, text] of Object.entries(files)) {
+    const nameBytes = enc.encode(name);
+    const data = new Uint8Array(deflateRawSync(enc.encode(text)));
+    const local = new Uint8Array(30 + nameBytes.length + data.length);
+    const lv = new DataView(local.buffer);
+    lv.setUint32(0, 0x04034b50, true);
+    lv.setUint16(8, 8, true);
+    lv.setUint32(18, data.length, true);
+    lv.setUint16(26, nameBytes.length, true);
+    local.set(nameBytes, 30);
+    local.set(data, 30 + nameBytes.length);
+    const central = new Uint8Array(46 + nameBytes.length);
+    const cv = new DataView(central.buffer);
+    cv.setUint32(0, 0x02014b50, true);
+    cv.setUint16(10, 8, true);
+    cv.setUint32(20, data.length, true);
+    cv.setUint16(28, nameBytes.length, true);
+    cv.setUint32(42, offset, true);
+    central.set(nameBytes, 46);
+    locals.push(local);
+    centrals.push(central);
+    offset += local.length;
+  }
+  const cdSize = centrals.reduce((n, c) => n + c.length, 0);
+  const eocd = new Uint8Array(22);
+  const ev = new DataView(eocd.buffer);
+  ev.setUint32(0, 0x06054b50, true);
+  ev.setUint16(10, centrals.length, true);
+  ev.setUint32(12, cdSize, true);
+  ev.setUint32(16, offset, true);
+  const out = new Uint8Array(offset + cdSize + 22);
+  let p = 0;
+  for (const part of [...locals, ...centrals, eocd]) {
+    out.set(part, p);
+    p += part.length;
+  }
+  return out.buffer;
+}
+
+describe("xlsxToCsv", () => {
+  it("reads the first sheet, shared strings and date-formatted cells as ISO", async () => {
+    const ns = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"';
+    const r = 'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"';
+    const bytes = makeXlsx({
+      "xl/workbook.xml": `<workbook ${ns} ${r}><sheets><sheet name="Orders" sheetId="1" r:id="rId1"/></sheets></workbook>`,
+      "xl/_rels/workbook.xml.rels":
+        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>',
+      "xl/sharedStrings.xml": `<sst ${ns}><si><t>Event_Name</t></si><si><t>Event_Date</t></si><si><r><t>Artist, </t></r><r><t>Talk</t></r></si></sst>`,
+      "xl/styles.xml": `<styleSheet ${ns}><numFmts><numFmt numFmtId="164" formatCode="dd/mm/yyyy hh:mm"/></numFmts><cellXfs><xf numFmtId="0"/><xf numFmtId="14"/><xf numFmtId="164"/></cellXfs></styleSheet>`,
+      "xl/worksheets/sheet1.xml": `<worksheet ${ns}><sheetData>
+        <row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>1</v></c><c r="D1" t="inlineStr"><is><t>Price</t></is></c></row>
+        <row r="2"><c r="A2" t="s"><v>2</v></c><c r="B2" s="1"><v>46292</v></c><c r="C2" s="2"><v>46244.75</v></c><c r="D2"><v>0.61</v></c></row>
+      </sheetData></worksheet>`,
+    });
+    expect(await xlsxToCsv(bytes)).toBe(
+      'Event_Name,Event_Date,,Price\r\n"Artist, Talk",2026-09-27,2026-08-10 18:00:00,0.61\r\n',
+    );
+  });
+
+  it("rejects files that aren't zips", async () => {
+    await expect(xlsxToCsv(new TextEncoder().encode("Event,Date\n").buffer)).rejects.toThrow();
+  });
+});
+
+describe("decodeText", () => {
+  it("falls back to Windows-1252 for Excel's plain CSV saves", () => {
+    expect(decodeText(new Uint8Array([0xa3, 0x35]).buffer)).toBe("£5");
+    expect(decodeText(new TextEncoder().encode("£5").buffer)).toBe("£5");
   });
 });

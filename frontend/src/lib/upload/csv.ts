@@ -53,3 +53,9 @@ export function toRecords(rows: string[][]): { header: string[]; records: Record
   const records = body.map((r) => Object.fromEntries(header.map((h, i) => [h, r[i] ?? ""])));
   return { header, records };
 }
+
+/** Serialise rows back to CSV (quoting only where needed), for the "rows we skipped" download. */
+export function toCsv(rows: string[][]): string {
+  const cell = (c: string) => (/[",\r\n]/.test(c) ? `"${c.replace(/"/g, '""')}"` : c);
+  return rows.map((r) => r.map(cell).join(",")).join("\r\n") + "\r\n";
+}

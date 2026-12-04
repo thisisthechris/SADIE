@@ -1,11 +1,12 @@
 import { useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Lock, UploadCloud, Undo2, CheckCircle2, AlertTriangle, FileWarning, Sparkles, CalendarDays } from "lucide-react";
+import { Lock, UploadCloud, Undo2, CheckCircle2, AlertTriangle, FileWarning, Sparkles, CalendarDays, Download, Merge } from "lucide-react";
 import { api, ApiError } from "../lib/api";
-import { UPLOAD } from "../lib/copy";
+import { EXPORT_GUIDE, UPLOAD } from "../lib/copy";
 import { FORMATS, type UploadRow } from "../lib/upload/formats";
 import type { DateOrder } from "../lib/upload/dates";
-import { chunk, fileFingerprint, type Prepared } from "../lib/upload/prepare";
+import { chunk, fileFingerprint, type Prepared, type PrepareOptions } from "../lib/upload/prepare";
+import { decodeText, isXlsx, xlsxToCsv } from "../lib/upload/xlsx";
 import { prepareInWorker } from "../lib/upload/runPrepare";
 import { toIsoDate } from "../lib/filters";
 import { useMe } from "../lib/auth";
@@ -36,7 +37,15 @@ type Stage =
   | { kind: "idle" }
   | { kind: "reading"; done: number; total: number }
   | { kind: "unrecognised"; header: string[] }
-  | { kind: "ready"; prepared: Prepared; fingerprint: string; fileName: string; text: string; duplicate?: Batch }
+  | {
+      kind: "ready";
+      prepared: Prepared;
+      fingerprint: string;
+      fileName: string;
+      text: string;
+      opts: PrepareOptions;
+      duplicate?: Batch;
+    }
   | { kind: "uploading"; prepared: Prepared; sent: number }
   | { kind: "done"; batch: Batch }
   | { kind: "error"; message: string };
@@ -70,6 +79,31 @@ function shortDate(iso: string): string {
   return new Date(y, m - 1, d).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
 }
 
+/** Earlier uploads of the same kind of export whose dates overlap this file's (a re-export could double-count). */
+export function overlappingBatches(batches: Batch[], p: Prepared, fingerprint: string): Batch[] {
+  if (!p.dateFrom || !p.dateTo) return [];
+  return batches.filter(
+    (b) =>
+      b.status === "complete" &&
+      b.file_fingerprint !== fingerprint &&
+      b.source_format === p.format.label &&
+      b.date_from !== null &&
+      b.date_to !== null &&
+      b.date_from <= p.dateTo! &&
+      b.date_to >= p.dateFrom!,
+  );
+}
+
+/** Save text as a file on the user's device (nothing is uploaded). */
+function downloadText(text: string, fileName: string) {
+  const url = URL.createObjectURL(new Blob([text], { type: "text/csv;charset=utf-8" }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = fileName;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 function errorMessage(e: unknown): string {
   if (e instanceof ApiError && e.body && typeof e.body === "object" && "detail" in e.body) {
     return String((e.body as { detail: unknown }).detail);
@@ -100,26 +134,30 @@ export default function Upload() {
   const handleFile = async (file: File) => {
     setStage({ kind: "reading", done: 0, total: 0 });
     try {
+      if (/\.xls$/i.test(file.name)) {
+        return setStage({ kind: "error", message: UPLOAD.oldExcel });
+      }
       const bytes = await file.arrayBuffer();
-      const text = new TextDecoder().decode(bytes);
+      const text = isXlsx(file) ? await xlsxToCsv(bytes) : decodeText(bytes);
       const [fingerprint, result] = await Promise.all([
         fileFingerprint(bytes),
         prepareInWorker(text, (done, total) => setStage({ kind: "reading", done, total })),
       ]);
       if (!result.ok) return setStage({ kind: "unrecognised", header: result.header });
       const duplicate = history.data?.results.find((b) => b.status !== "undone" && b.file_fingerprint === fingerprint);
-      setStage({ kind: "ready", prepared: result.prepared, fingerprint, fileName: file.name, text, duplicate });
+      setStage({ kind: "ready", prepared: result.prepared, fingerprint, fileName: file.name, text, opts: {}, duplicate });
     } catch {
-      setStage({ kind: "error", message: "We couldn't read that file. Is it a CSV export?" });
+      setStage({ kind: "error", message: UPLOAD.unreadable });
     }
   };
 
-  /** Re-read the same file with the other day/month order. */
-  const changeDateOrder = async (dateOrder: DateOrder) => {
+  /** Re-read the same file with different choices (date order, merged event names). */
+  const reprepare = async (patch: PrepareOptions) => {
     if (stage.kind !== "ready") return;
     const ready = stage;
-    const result = await prepareInWorker(ready.text, undefined, { dateOrder });
-    if (result.ok) setStage({ ...ready, prepared: result.prepared });
+    const opts = { ...ready.opts, ...patch };
+    const result = await prepareInWorker(ready.text, undefined, opts);
+    if (result.ok) setStage({ ...ready, prepared: result.prepared, opts });
   };
 
   const upload = useMutation({
@@ -224,6 +262,7 @@ export default function Upload() {
               />
               {stage.kind === "unrecognised" && <Unrecognised header={stage.header} />}
               {stage.kind === "error" && <Notice tone="error" title={stage.message} />}
+              {stage.kind !== "unrecognised" && <ExportGuide />}
             </>
           )}
 
@@ -246,7 +285,8 @@ export default function Upload() {
               busy={upload.isPending}
               onUpload={(force) => upload.mutate({ force })}
               onCancel={reset}
-              onDateOrder={changeDateOrder}
+              onReprepare={reprepare}
+              overlaps={overlappingBatches(history.data?.results ?? [], stage.prepared, stage.fingerprint)}
             />
           )}
 
@@ -379,7 +419,7 @@ function DropZone({
       <input
         ref={inputRef}
         type="file"
-        accept=".csv,text/csv"
+        accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
         className="hidden"
         onChange={(e) => {
           const f = e.target.files?.[0];
@@ -396,13 +436,15 @@ function ReadyCard({
   busy,
   onUpload,
   onCancel,
-  onDateOrder,
+  onReprepare,
+  overlaps,
 }: {
   stage: Extract<Stage, { kind: "ready" }>;
   busy: boolean;
   onUpload: (force: boolean) => void;
   onCancel: () => void;
-  onDateOrder: (order: DateOrder) => void;
+  onReprepare: (patch: PrepareOptions) => void;
+  overlaps: Batch[];
 }) {
   const p = stage.prepared;
   const used = p.format.usedColumns.filter((c) => !p.format.personalColumns.includes(c));
@@ -427,7 +469,19 @@ function ReadyCard({
         </p>
       )}
 
-      {p.dateOrder.relevant && <DateOrderLine prepared={p} onDateOrder={onDateOrder} />}
+      {p.dateOrder.relevant && <DateOrderLine prepared={p} onDateOrder={(dateOrder) => onReprepare({ dateOrder })} />}
+
+      {(p.titleSuggestions.length > 0 || Object.keys(p.titleMerges).length > 0) && (
+        <TitleMerges
+          prepared={p}
+          onMerge={(from, to) => onReprepare({ titleMerges: { ...p.titleMerges, [from]: to } })}
+          onUnmerge={(from) => {
+            const rest = { ...p.titleMerges };
+            delete rest[from];
+            onReprepare({ titleMerges: rest });
+          }}
+        />
+      )}
 
       {p.corrections.length > 0 && (
         <Notice
@@ -460,6 +514,29 @@ function ReadyCard({
           body={!p.rows.length && p.skipped["missing or invalid date"] && p.dateOrder.relevant ? UPLOAD.tryDateSwitch : undefined}
         />
       )}
+
+      {p.skippedFile && (
+        <div className="flex items-center gap-3 flex-wrap text-xs">
+          <button
+            className="btn-ghost border border-border text-xs inline-flex items-center gap-1.5"
+            onClick={() => downloadText(p.skippedFile!, `${stage.fileName.replace(/\.(csv|xlsx)$/i, "")}_skipped.csv`)}
+          >
+            <Download className="w-3.5 h-3.5" /> {UPLOAD.downloadSkipped}
+          </button>
+          <span className="text-muted">{UPLOAD.downloadSkippedHint}</span>
+        </div>
+      )}
+
+      {overlaps.length > 0 && !stage.duplicate && (
+        <Notice
+          tone="warn"
+          title={UPLOAD.overlapTitle}
+          items={overlaps.map((b) => UPLOAD.overlapItem(b.file_label, b.date_from!, b.date_to!, b.interaction_count, b.created_at))}
+          body={UPLOAD.overlapHint}
+        />
+      )}
+
+      <PreviewTable rows={p.rows} />
 
       <div className="rounded-lg bg-accent/5 border border-accent/20 p-4 space-y-2">
         <div className="flex items-center gap-2 font-medium text-sm">
@@ -561,6 +638,106 @@ function DateOrderLine({ prepared: p, onDateOrder }: { prepared: Prepared; onDat
   );
 }
 
+function PreviewTable({ rows }: { rows: UploadRow[] }) {
+  if (!rows.length) return null;
+  const sample = rows.slice(0, 5);
+  return (
+    <div className="space-y-1.5">
+      <div className="text-sm font-medium">{UPLOAD.sampleTitle}</div>
+      <div className="overflow-x-auto rounded-lg border border-border">
+        <table className="w-full text-xs">
+          <thead className="bg-border/20 text-left text-muted">
+            <tr>
+              <th className="px-2 py-1.5 font-medium">Event</th>
+              <th className="px-2 py-1.5 font-medium">Date</th>
+              <th className="px-2 py-1.5 font-medium">Bought</th>
+              <th className="px-2 py-1.5 font-medium text-right">Tickets</th>
+              <th className="px-2 py-1.5 font-medium text-right">Attended</th>
+              <th className="px-2 py-1.5 font-medium text-right">Price</th>
+              <th className="px-2 py-1.5 font-medium">Area</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-border">
+            {sample.map((r, i) => (
+              <tr key={i}>
+                <td className="px-2 py-1.5">{r.event_title}</td>
+                <td className="px-2 py-1.5 whitespace-nowrap">{shortDate(r.event_date)}</td>
+                <td className="px-2 py-1.5 whitespace-nowrap">{r.purchase_date ? shortDate(r.purchase_date) : "—"}</td>
+                <td className="px-2 py-1.5 text-right tabular-nums">{r.ticket_quantity}</td>
+                <td className="px-2 py-1.5 text-right tabular-nums">{r.attended_count}</td>
+                <td className="px-2 py-1.5 text-right tabular-nums">{r.ticket_price === null ? "—" : `£${r.ticket_price}`}</td>
+                <td className="px-2 py-1.5">{r.postcode_sector}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {rows.length > sample.length && <p className="text-xs text-muted">{UPLOAD.sampleMore(rows.length - sample.length)}</p>}
+    </div>
+  );
+}
+
+function TitleMerges({
+  prepared: p,
+  onMerge,
+  onUnmerge,
+}: {
+  prepared: Prepared;
+  onMerge: (from: string, to: string) => void;
+  onUnmerge: (from: string) => void;
+}) {
+  return (
+    <div className="rounded-lg p-3 text-sm bg-border/20 space-y-2">
+      <div className="flex items-center gap-2 font-medium">
+        <Merge className="w-4 h-4" /> {UPLOAD.mergeTitle}
+      </div>
+      <ul className="space-y-1.5 text-xs">
+        {p.titleSuggestions.map((s) => (
+          <li key={s.from} className="flex items-center gap-2 flex-wrap">
+            <span>
+              “{s.from}” ({s.fromCount}) looks like “{s.to}” ({s.toCount})
+            </span>
+            <button className="btn-ghost border border-border text-xs" onClick={() => onMerge(s.from, s.to)}>
+              Merge into “{s.to}”
+            </button>
+          </li>
+        ))}
+        {Object.entries(p.titleMerges).map(([from, to]) => (
+          <li key={from} className="flex items-center gap-2 flex-wrap">
+            <span>
+              Merged “{from}” into “{to}”
+            </span>
+            <button className="btn-ghost text-xs underline" onClick={() => onUnmerge(from)}>
+              Undo
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function ExportGuide() {
+  return (
+    <details className="card p-4 text-sm">
+      <summary className="cursor-pointer font-medium">{UPLOAD.guideTitle}</summary>
+      <div className="mt-3 space-y-3">
+        {FORMATS.map((f) => (
+          <div key={f.id}>
+            <div className="font-medium">{f.label}</div>
+            <ol className="list-decimal pl-5 text-xs text-muted space-y-0.5">
+              {(EXPORT_GUIDE[f.id] ?? []).map((step) => (
+                <li key={step}>{step}</li>
+              ))}
+            </ol>
+          </div>
+        ))}
+        <p className="text-xs">{UPLOAD.guideTip}</p>
+      </div>
+    </details>
+  );
+}
+
 function Unrecognised({ header }: { header: string[] }) {
   return (
     <div className="card p-5 space-y-3 animate-fade-in">
@@ -576,6 +753,7 @@ function Unrecognised({ header }: { header: string[] }) {
           </li>
         ))}
       </ul>
+      <ExportGuide />
     </div>
   );
 }

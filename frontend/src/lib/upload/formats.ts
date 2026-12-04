@@ -79,6 +79,9 @@ const ATTENDED = new Set(["attended", "checkedin", "present", "yes", "y", "atten
 const PARTIAL = new Set(["partial", "partiallyattended", "partlyattended"]);
 const NO_SHOW = new Set(["noshow", "no", "n", "absent", "didnotattend", "dna", "notattended", "cancelled", "canceled", "refunded"]);
 
+// Booking states that say nothing about attendance: counted as booked but not attended.
+const BOOKED = new Set(["confirmed", "booked", "registered", "reserved", "pending", "interested", "waitlisted", "waitlist"]);
+
 /** Read an attendance status loosely: "Checked in", "no-show", "ATTENDED" etc. */
 export function attendanceKind(raw: string, ctx: MapContext): "attended" | "partial" | "none" {
   const value = text(raw);
@@ -87,7 +90,7 @@ export function attendanceKind(raw: string, ctx: MapContext): "attended" | "part
     if (value !== "Attended" && value !== "Partial") ctx.note("status-synonym", value);
     return ATTENDED.has(key) ? "attended" : "partial";
   }
-  if (!NO_SHOW.has(key)) ctx.note("status-unknown", value || "(blank)");
+  if (!NO_SHOW.has(key) && !BOOKED.has(key)) ctx.note("status-unknown", value || "(blank)");
   return "none";
 }
 

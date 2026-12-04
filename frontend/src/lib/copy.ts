@@ -108,7 +108,10 @@ export const UPLOAD = {
     "Add your latest ticketing or attendance export. Your file is read and anonymised in this browser: names, emails and full postcodes never leave your device.",
   steps: ["Choose organisation", "Add a file", "Check", "Upload", "Done"],
   dropTitle: "Drop a CSV here",
-  dropHint: "or click to choose a file. Exports from Eventbrite, Digitickets, Monday.com, the box office and museum registers all work.",
+  dropHint:
+    "or click to choose a file. CSV or Excel (.xlsx) exports from Eventbrite, Digitickets, Monday.com, the box office and museum registers all work.",
+  unreadable: "We couldn't read that file. Is it a CSV or Excel (.xlsx) export?",
+  oldExcel: "That's an older Excel (.xls) file. Please save it as .xlsx or CSV and try again.",
   dropActive: "Let go, we've got it!",
   readingFile: "Reading your file…",
   crunching: (n: number) => `Crunching ${n.toLocaleString()} bookings…`,
@@ -120,11 +123,12 @@ export const UPLOAD = {
   duplicateTitle: "Looks like you've uploaded this file before",
   duplicateHint: "Uploading it again would double-count these bookings.",
   correctionsTitle: "We tidied up your file",
-  correction: (kind: "headers" | "postcode-spacing" | "status-synonym", n: number, examples: string[]) =>
+  correction: (kind: "headers" | "postcode-spacing" | "status-synonym" | "event-names", n: number, examples: string[]) =>
     ({
       headers: `Matched ${n} column name${n === 1 ? "" : "s"} written differently (${examples.join(", ")})`,
       "postcode-spacing": `Fixed ${n.toLocaleString()} postcode${n === 1 ? "" : "s"} with a stray space (like “PL4 5 HN”)`,
       "status-synonym": `Read ${n.toLocaleString()} attendance status${n === 1 ? "" : "es"} such as ${examples.map((e) => `“${e}”`).join(", ")} as attended`,
+      "event-names": `Matched ${n.toLocaleString()} event name${n === 1 ? "" : "s"} that differed only in capitals or spacing (${examples.join(", ")})`,
     })[kind],
   warningsTitle: "Worth a quick check",
   warning: (kind: "status-unknown" | "purchase-after-event" | "far-dates", n: number, examples: string[]) =>
@@ -143,6 +147,19 @@ export const UPLOAD = {
     mixed: "This file mixes both orders. We've used the more common one; some rows may be skipped.",
     chosen: "You chose this order.",
   },
+  sampleTitle: "How we've read your file",
+  sampleMore: (n: number) => `…and ${n.toLocaleString()} more booking${n === 1 ? "" : "s"}.`,
+  downloadSkipped: "Download the skipped rows",
+  downloadSkippedHint: "Saved to your device with a Why_Skipped column. Fix them in Excel and upload just that file.",
+  mergeTitle: "These event names look like the same event",
+  overlapTitle: "This file overlaps an earlier upload",
+  overlapItem: (label: string, from: string, to: string, n: number, when: string) =>
+    `${label || "An earlier file"} (${from} → ${to}, ${n.toLocaleString()} bookings, uploaded ${new Date(when).toLocaleDateString("en-GB")})`,
+  overlapHint:
+    "If this is a fresh export that includes the same bookings, undo the earlier upload first so nothing is counted twice. If it's new bookings for the same dates, go ahead.",
+  guideTitle: "How do I export my data?",
+  guideTip:
+    "Tip: you can upload the Excel (.xlsx) file directly. If you save as CSV, choose “CSV UTF-8”. Don't worry about column order or date style: we'll sort those out and show you what we changed.",
   previewTitle: "Exactly what we'll send",
   previewHint: "These are the first rows of the upload. Everything else in your file stays here.",
   staysHere: "Stays on your device",
@@ -155,6 +172,38 @@ export const UPLOAD = {
   another: "Upload another file",
   historyTitle: "Recent uploads",
   noOrgs: "You aren't linked to an organisation yet. Ask a SADIE administrator to add you.",
+};
+
+/** Short export steps per upload format (keyed by CsvFormat id). */
+export const EXPORT_GUIDE: Record<string, string[]> = {
+  eventbrite: [
+    "In Eventbrite, open the event's orders or attendee report.",
+    "Export it as CSV or Excel.",
+    "Drop the file here as it is; there's no need to edit or remove columns.",
+  ],
+  digitickets: [
+    "In DigiTickets, run the bookings report for the dates you want.",
+    "Export it as CSV or Excel.",
+    "Drop the file here as it is.",
+  ],
+  monday: [
+    "Open your events board in Monday.com.",
+    "Use the board's menu to export it to Excel.",
+    "Drop the .xlsx file here.",
+  ],
+  theatre: [
+    "In the box office system, run the bookings report for the performances you want.",
+    "Export it as CSV or Excel, including the attendance column.",
+    "Drop the file here as it is.",
+  ],
+  "museum-attendance": [
+    "Open the attendance register spreadsheet.",
+    "Drop it here as .xlsx, or save it as CSV UTF-8 first.",
+  ],
+  "museum-booking": [
+    "In the booking system, export the visit/session bookings report.",
+    "Export it as CSV or Excel and drop it here as it is.",
+  ],
 };
 
 export const DATA_CALENDAR = {
