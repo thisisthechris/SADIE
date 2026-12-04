@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseCsv } from "./csv";
+import { inferDateOrder } from "./dates";
 import { FORMATS, detectFormat, toIsoDate } from "./formats";
 import { clientHash } from "./hash";
 import { postcodeSector } from "./postcode";
@@ -47,12 +48,45 @@ describe("toIsoDate", () => {
     expect(toIsoDate("31/02/2026")).toBeNull();
     expect(toIsoDate("")).toBeNull();
   });
+
+  it("reads spreadsheet re-saves: year-first slashes, US order, month names and Excel serials", () => {
+    expect(toIsoDate("2026/08/10 08:00:00")).toBe("2026-08-10");
+    expect(toIsoDate("9/27/26", "mdy")).toBe("2026-09-27");
+    expect(toIsoDate("9/27/26")).toBeNull();
+    expect(toIsoDate("Sep 27, 2026")).toBe("2026-09-27");
+    expect(toIsoDate("27-Sep-26")).toBe("2026-09-27");
+    expect(toIsoDate("46292")).toBe("2026-09-27");
+    expect(toIsoDate("123")).toBeNull();
+  });
+});
+
+describe("inferDateOrder", () => {
+  it("uses a part over 12 as proof of the order", () => {
+    expect(inferDateOrder([{ event: "9/27/26" }, { event: "1/2/26" }])).toMatchObject({ order: "mdy", ambiguous: false });
+    expect(inferDateOrder([{ event: "27/9/26" }])).toMatchObject({ order: "dmy", ambiguous: false });
+  });
+
+  it("breaks ties by keeping purchases before the event", () => {
+    const guess = inferDateOrder([{ event: "11/6/26", purchase: "2026/10/08 09:00:00" }]);
+    expect(guess).toMatchObject({ order: "mdy", ambiguous: false, reason: "purchase-before-event" });
+  });
+
+  it("falls back to UK order and flags the guess, or says it doesn't matter", () => {
+    expect(inferDateOrder([{ event: "03/04/26" }])).toMatchObject({ order: "dmy", ambiguous: true, relevant: true });
+    expect(inferDateOrder([{ event: "2026-04-03" }])).toMatchObject({ relevant: false });
+  });
 });
 
 describe("detectFormat", () => {
   it("recognises all six partner exports and nothing else", () => {
     for (const f of FORMATS) expect(detectFormat(f.header)?.id).toBe(f.id);
     expect(detectFormat(["Email", "Postcode"])).toBeNull();
+  });
+
+  it("ignores case, spacing, column order and extra columns", () => {
+    const messy = [...fmt("eventbrite")].reverse().map((h) => h.toLowerCase().replace(/_/g, " "));
+    expect(detectFormat([...messy, "Notes"])?.id).toBe("eventbrite");
+    expect(detectFormat(fmt("eventbrite").slice(1))).toBeNull();
   });
 
   it("only lists real header columns as used or personal", () => {
@@ -124,6 +158,59 @@ describe("prepareCsv", () => {
       postcode_sector: "PL1 1",
     });
     expect(JSON.stringify(result.prepared.rows)).not.toMatch(/Ann Lee|a@b\.co|Member/);
+  });
+
+  // Shaped like the client's Excel re-saved exports (OCT003/PC002).
+  const usDates = (event: string, purchase: string, status = "Attended") =>
+    csv(fmt("eventbrite"), ["EVB-9", "Show", event, "Ann", "Lee", "ann@example.com", "PL5 6 WX", "GA", "1", "10.9", purchase, status]);
+
+  it("reads US-order dates from a re-saved export and says so", async () => {
+    const result = await prepareCsv(usDates("8/28/26", "2026/08/27 09:00:00"), undefined, { today: "2026-12-01" });
+    if (!result.ok) throw new Error();
+    const p = result.prepared;
+    expect(p.skippedCount).toBe(0);
+    expect(p.rows[0]).toMatchObject({ event_date: "2026-08-28", purchase_date: "2026-08-27" });
+    expect(p.dateOrder).toMatchObject({ order: "mdy", reason: "month-over-12", example: "8/28/26", exampleIso: "2026-08-28" });
+    expect(p.corrections).toEqual([{ kind: "postcode-spacing", count: 1, examples: [] }]);
+    expect(p.warnings).toEqual([]);
+  });
+
+  it("infers month-first when only purchase dates disambiguate, and honours an override", async () => {
+    const text = usDates("11/6/26", "2026/10/08 09:00:00");
+    const inferred = await prepareCsv(text, undefined, { today: "2026-12-01" });
+    const forced = await prepareCsv(text, undefined, { dateOrder: "dmy", today: "2026-12-01" });
+    if (!inferred.ok || !forced.ok) throw new Error();
+    expect(inferred.prepared.rows[0].event_date).toBe("2026-11-06");
+    expect(forced.prepared.rows[0].event_date).toBe("2026-06-11");
+    expect(forced.prepared.dateOrder.overridden).toBe(true);
+    expect(forced.prepared.warnings).toEqual([
+      { kind: "purchase-after-event", count: 1, examples: ["2026-10-08 for 2026-06-11"] },
+    ]);
+  });
+
+  it("reads attendance status variants and flags ones it doesn't know", async () => {
+    const statuses = ["Checked In", "no-show", "Maybe"];
+    const results = await Promise.all(statuses.map((s) => prepareCsv(usDates("8/28/26", "8/1/26", s))));
+    const ps = results.map((r) => (r.ok ? r.prepared : null)!);
+    expect(ps.map((p) => p.rows[0].attended_count)).toEqual([1, 0, 0]);
+    expect(ps[0].corrections).toContainEqual({ kind: "status-synonym", count: 1, examples: ["Checked In"] });
+    expect(ps[1].warnings).toEqual([]);
+    expect(ps[2].warnings).toContainEqual({ kind: "status-unknown", count: 1, examples: ["Maybe"] });
+  });
+
+  it("maps renamed/reordered columns and shows only date values as skip examples", async () => {
+    const text = [
+      "event date,EMAIL,Postcode,Event Name,Order_ID,First_Name,Last_Name,Ticket_Type,Quantity,Ticket_Price,Purchase_Date,Attendance_Status",
+      "2026-13-45,jo@example.com,PL1 1AA,Gig,EVB-1,Jo,Bloggs,GA,1,5,,Attended",
+      "2026-01-02,sam@example.com,PL1 1AA,Gig,EVB-2,Sam,Smith,GA,1,5,,Attended",
+    ].join("\n");
+    const result = await prepareCsv(text);
+    if (!result.ok) throw new Error();
+    const p = result.prepared;
+    expect(p.rows).toHaveLength(1);
+    expect(p.rows[0]).toMatchObject({ event_title: "Gig", event_date: "2026-01-02" });
+    expect(p.corrections[0]).toMatchObject({ kind: "headers", count: 3 });
+    expect(p.skipExamples).toEqual({ "missing or invalid date": ["2026-13-45"] });
   });
 
   it("returns the header when the format isn't recognised", async () => {

@@ -1,11 +1,12 @@
 /// <reference lib="webworker" />
 /**
  * Parses and hashes a CSV off the main thread so big exports don't freeze the
- * page. Receives the file's text, posts progress messages, then the result.
+ * page. Receives the file's text (and options), posts progress messages, then the result.
  */
-import { prepareCsv } from "./prepare";
+import { prepareCsv, type PrepareOptions } from "./prepare";
 
-self.onmessage = async (e: MessageEvent<string>) => {
-  const result = await prepareCsv(e.data, (done, total) => self.postMessage({ type: "progress", done, total }));
+self.onmessage = async (e: MessageEvent<{ text: string; opts?: PrepareOptions }>) => {
+  const { text, opts } = e.data;
+  const result = await prepareCsv(text, (done, total) => self.postMessage({ type: "progress", done, total }), opts);
   self.postMessage({ type: "done", result });
 };

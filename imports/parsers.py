@@ -14,7 +14,8 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from datetime import datetime
+from collections.abc import Iterable
+from datetime import datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
@@ -114,18 +115,91 @@ class NormalizedBooking:
         return self.attended_count > 0
 
 
-def _parse_dt(value: str) -> datetime | None:
-    """Parse a CSV datetime string into an aware datetime, or None if blank/invalid."""
+# Numeric dates whose day/month order is unknown (9/27/26, 03.11.2026), plus any trailing time.
+_NUMERIC_DATE_RE = re.compile(r"^(\d{1,2})[/.-](\d{1,2})[/.-](\d{2}|\d{4})(?!\d)(.*)$")
+_YEAR_FIRST_RE = re.compile(r"^(\d{4})[/.](\d{1,2})[/.](\d{1,2})(?!\d)(.*)$")
+_EXCEL_SERIAL_RE = re.compile(r"^\d{5}(\.\d+)?$")
+
+
+def _parse_dt(value: str, date_order: str = "dmy") -> datetime | None:
+    """
+    Parse a CSV datetime string into an aware datetime, or None if blank/invalid.
+
+    ``date_order`` ("dmy" or "mdy") decides how numeric dates like 03/04/26 are
+    read; see ``infer_date_order``. Mirrors frontend/src/lib/upload/dates.ts.
+    """
     value = (value or "").strip()
     if not value:
         return None
+    if m := _NUMERIC_DATE_RE.match(value):
+        first, second, year, rest = int(m[1]), int(m[2]), m[3], m[4]
+        month, day = (first, second) if date_order == "mdy" else (second, first)
+        value = f"{2000 + int(year) if len(year) == 2 else int(year):04d}-{month:02d}-{day:02d}{rest}"
+    elif m := _YEAR_FIRST_RE.match(value):
+        value = f"{m[1]}-{int(m[2]):02d}-{int(m[3]):02d}{m[4]}"
+    elif _EXCEL_SERIAL_RE.match(value):
+        # 1982–2064; anything else is more likely an ID than a date.
+        if not 30000 <= float(value) <= 60000:
+            return None
+        return timezone.make_aware(datetime(1899, 12, 30) + timedelta(days=int(float(value))))
     try:
+        # Numeric forms are already ISO by now; dayfirst would wrongly swap ISO month/day.
         dt = dateutil_parser.parse(value)
     except (ValueError, OverflowError):
         return None
     if timezone.is_naive(dt):
         dt = timezone.make_aware(dt)
     return dt
+
+
+def infer_date_order(pairs: Iterable[tuple[str, str | None]]) -> str:
+    """
+    Work out whether a file's numeric dates are day-first ("dmy") or month-first ("mdy").
+
+    ``pairs`` are (event date, purchase date or None) per row, as raw strings.
+      1. A first part over 12 (27/09/26) means day-first; a second part over 12 (9/27/26) month-first.
+      2. Otherwise, prefer the order that puts purchases on or before the event.
+      3. Otherwise assume UK day/month.
+    Mirrors inferDateOrder in frontend/src/lib/upload/dates.ts.
+    """
+    pairs = list(pairs)
+    dmy_votes = mdy_votes = 0
+    for event, purchase in pairs:
+        for raw in (event, purchase):
+            m = _NUMERIC_DATE_RE.match((raw or "").strip())
+            if not m:
+                continue
+            first, second = int(m[1]), int(m[2])
+            if first > 12 >= second:
+                dmy_votes += 1
+            elif second > 12 >= first:
+                mdy_votes += 1
+    if dmy_votes or mdy_votes:
+        return "mdy" if mdy_votes > dmy_votes else "dmy"
+
+    def late(order: str) -> int:
+        count = 0
+        for event, purchase in pairs:
+            ev, pu = _parse_dt(event, order), _parse_dt(purchase or "", order)
+            if ev and pu and pu.date() > ev.date():
+                count += 1
+        return count
+
+    return "mdy" if late("mdy") < late("dmy") else "dmy"
+
+
+_ATTENDED = {"attended", "checkedin", "present", "yes", "y", "attendedinfull"}
+_PARTIAL = {"partial", "partiallyattended", "partlyattended"}
+
+
+def _attendance_kind(status: str) -> str:
+    """Read an attendance status loosely ("Checked in", "PARTIAL", "no-show") as attended/partial/none."""
+    key = re.sub(r"[\s_-]+", "", (status or "").strip().lower())
+    if key in _ATTENDED:
+        return "attended"
+    if key in _PARTIAL:
+        return "partial"
+    return "none"
 
 
 def _to_int(value: str, default: int = 0) -> int:
@@ -171,19 +245,18 @@ def _clean_postcode(raw: str) -> str:
 # ---------------------------------------------------------------------------
 
 
-def parse_eventbrite_row(row: dict, org_code: str) -> NormalizedBooking | None:
+def parse_eventbrite_row(row: dict, org_code: str, date_order: str = "dmy") -> NormalizedBooking | None:
     email = row.get("Email", "")
     postcode = _clean_postcode(row.get("Postcode", ""))
-    event_dt = _parse_dt(row.get("Event_Date", ""))
+    event_dt = _parse_dt(row.get("Event_Date", ""), date_order)
     if not email or not postcode or not event_dt:
         return None
 
     quantity = _to_int(row.get("Quantity", ""), default=1)
-    status = (row.get("Attendance_Status") or "").strip()
     # "Partial" means at least some of the party attended; we don't have a
     # per-seat breakdown so the full party is counted as attended headcount.
-    attended_count = quantity if status in ("Attended", "Partial") else 0
-    purchase_dt = _parse_dt(row.get("Purchase_Date", "")) or event_dt
+    attended_count = 0 if _attendance_kind(row.get("Attendance_Status", "")) == "none" else quantity
+    purchase_dt = _parse_dt(row.get("Purchase_Date", ""), date_order) or event_dt
 
     return NormalizedBooking(
         org_code=org_code,
@@ -199,12 +272,12 @@ def parse_eventbrite_row(row: dict, org_code: str) -> NormalizedBooking | None:
     )
 
 
-def parse_digitickets_row(row: dict, org_code: str) -> NormalizedBooking | None:
+def parse_digitickets_row(row: dict, org_code: str, date_order: str = "dmy") -> NormalizedBooking | None:
     email = row.get("Email", "")
     postcode = _clean_postcode(row.get("Postcode", ""))
     # No distinct event-date column in this export — Booking_Date doubles as
     # both the visit/event date and the purchase date.
-    booking_dt = _parse_dt(row.get("Booking_Date", ""))
+    booking_dt = _parse_dt(row.get("Booking_Date", ""), date_order)
     if not email or not postcode or not booking_dt:
         return None
 
@@ -230,15 +303,14 @@ def parse_digitickets_row(row: dict, org_code: str) -> NormalizedBooking | None:
     )
 
 
-def parse_monday_row(row: dict, org_code: str) -> NormalizedBooking | None:
+def parse_monday_row(row: dict, org_code: str, date_order: str = "dmy") -> NormalizedBooking | None:
     email = row.get("Email", "")
     postcode = _clean_postcode(row.get("Postcode", ""))
-    event_dt = _parse_dt(row.get("Event_Date", ""))
+    event_dt = _parse_dt(row.get("Event_Date", ""), date_order)
     if not email or not postcode or not event_dt:
         return None
 
-    status = (row.get("Status") or "").strip()
-    attended_count = 1 if status == "Attended" else 0
+    attended_count = 0 if _attendance_kind(row.get("Status", "")) == "none" else 1
 
     return NormalizedBooking(
         org_code=org_code,
@@ -254,12 +326,12 @@ def parse_monday_row(row: dict, org_code: str) -> NormalizedBooking | None:
     )
 
 
-def parse_theatre_row(row: dict, org_code: str) -> NormalizedBooking | None:
+def parse_theatre_row(row: dict, org_code: str, date_order: str = "dmy") -> NormalizedBooking | None:
     email = row.get("Customer_Email", "")
     postcode = _clean_postcode(row.get("Customer_Postcode", ""))
     # No distinct purchase-date column in this export — Performance_Date
     # doubles as both the event date and the purchase date.
-    event_dt = _parse_dt(row.get("Performance_Date", ""))
+    event_dt = _parse_dt(row.get("Performance_Date", ""), date_order)
     if not email or not postcode or not event_dt:
         return None
 
@@ -283,11 +355,11 @@ def parse_theatre_row(row: dict, org_code: str) -> NormalizedBooking | None:
     )
 
 
-def parse_museum_attendance_row(row: dict, org_code: str) -> NormalizedBooking | None:
+def parse_museum_attendance_row(row: dict, org_code: str, date_order: str = "dmy") -> NormalizedBooking | None:
     email = row.get("Email", "")
     postcode = _clean_postcode(row.get("Postcode", ""))
     # No distinct purchase-date column — Date doubles as both.
-    event_dt = _parse_dt(row.get("Date", ""))
+    event_dt = _parse_dt(row.get("Date", ""), date_order)
     if not email or not postcode or not event_dt:
         return None
 
@@ -307,15 +379,15 @@ def parse_museum_attendance_row(row: dict, org_code: str) -> NormalizedBooking |
     )
 
 
-def parse_museum_booking_export_row(row: dict, org_code: str) -> NormalizedBooking | None:
+def parse_museum_booking_export_row(row: dict, org_code: str, date_order: str = "dmy") -> NormalizedBooking | None:
     email = row.get("Email", "")
     postcode = _clean_postcode(row.get("Postcode", ""))
-    event_dt = _parse_dt(row.get("Visit_Date", ""))
+    event_dt = _parse_dt(row.get("Visit_Date", ""), date_order)
     if not email or not postcode or not event_dt:
         return None
 
     total_attendees = _to_int(row.get("Total_Attendees", ""), default=1)
-    purchase_dt = _parse_dt(row.get("Booking_Date", "")) or event_dt
+    purchase_dt = _parse_dt(row.get("Booking_Date", ""), date_order) or event_dt
 
     return NormalizedBooking(
         org_code=org_code,
@@ -408,6 +480,48 @@ HEADER_PARSERS = {
 }
 
 
+# Parser -> (event date column, purchase date column or None), for infer_date_order.
+DATE_COLUMNS = {
+    parse_eventbrite_row: ("Event_Date", "Purchase_Date"),
+    parse_digitickets_row: ("Booking_Date", None),
+    parse_monday_row: ("Event_Date", None),
+    parse_theatre_row: ("Performance_Date", None),
+    parse_museum_attendance_row: ("Date", None),
+    parse_museum_booking_export_row: ("Visit_Date", "Booking_Date"),
+}
+
+
+def normalise_header(name: str) -> str:
+    """'Event Date', 'event-date' and 'EVENT_DATE ' all become 'event_date'."""
+    return re.sub(r"[\s\-_]+", "_", (name or "").lstrip("\ufeff").strip().lower())
+
+
+@dataclass
+class HeaderMatch:
+    parser: object
+    label: str
+    # File column name -> the format's spelling, for columns the format uses.
+    rename: dict[str, str]
+
+
+def match_header(header: list[str]) -> HeaderMatch | None:
+    """
+    Find the format whose columns are all present, ignoring case, spacing,
+    column order and extra columns. When several match, the one using the
+    most columns wins. Mirrors detectFormat in frontend/src/lib/upload/formats.ts.
+    """
+    present = {normalise_header(h): h for h in reversed(header)}
+    best = None
+    for columns, (parser, label) in HEADER_PARSERS.items():
+        if all(normalise_header(c) in present for c in columns) and (best is None or len(columns) > len(best[0])):
+            best = (columns, parser, label)
+    if best is None:
+        return None
+    columns, parser, label = best
+    return HeaderMatch(parser, label, {present[normalise_header(c)]: c for c in columns})
+
+
 def get_parser_for_header(header: list[str]):
     """Return (parser_fn, label) for a CSV header, or None if unrecognised."""
-    return HEADER_PARSERS.get(tuple(header))
+    match = match_header(header)
+    return (match.parser, match.label) if match else None

@@ -1,9 +1,10 @@
 import { useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Lock, UploadCloud, Undo2, CheckCircle2, AlertTriangle, FileWarning } from "lucide-react";
+import { Lock, UploadCloud, Undo2, CheckCircle2, AlertTriangle, FileWarning, Sparkles, CalendarDays } from "lucide-react";
 import { api, ApiError } from "../lib/api";
 import { UPLOAD } from "../lib/copy";
 import { FORMATS, type UploadRow } from "../lib/upload/formats";
+import type { DateOrder } from "../lib/upload/dates";
 import { chunk, fileFingerprint, type Prepared } from "../lib/upload/prepare";
 import { prepareInWorker } from "../lib/upload/runPrepare";
 import { toIsoDate } from "../lib/filters";
@@ -35,7 +36,7 @@ type Stage =
   | { kind: "idle" }
   | { kind: "reading"; done: number; total: number }
   | { kind: "unrecognised"; header: string[] }
-  | { kind: "ready"; prepared: Prepared; fingerprint: string; fileName: string; duplicate?: Batch }
+  | { kind: "ready"; prepared: Prepared; fingerprint: string; fileName: string; text: string; duplicate?: Batch }
   | { kind: "uploading"; prepared: Prepared; sent: number }
   | { kind: "done"; batch: Batch }
   | { kind: "error"; message: string };
@@ -100,18 +101,25 @@ export default function Upload() {
     setStage({ kind: "reading", done: 0, total: 0 });
     try {
       const bytes = await file.arrayBuffer();
+      const text = new TextDecoder().decode(bytes);
       const [fingerprint, result] = await Promise.all([
         fileFingerprint(bytes),
-        prepareInWorker(new TextDecoder().decode(bytes), (done, total) =>
-          setStage({ kind: "reading", done, total }),
-        ),
+        prepareInWorker(text, (done, total) => setStage({ kind: "reading", done, total })),
       ]);
       if (!result.ok) return setStage({ kind: "unrecognised", header: result.header });
       const duplicate = history.data?.results.find((b) => b.status !== "undone" && b.file_fingerprint === fingerprint);
-      setStage({ kind: "ready", prepared: result.prepared, fingerprint, fileName: file.name, duplicate });
+      setStage({ kind: "ready", prepared: result.prepared, fingerprint, fileName: file.name, text, duplicate });
     } catch {
       setStage({ kind: "error", message: "We couldn't read that file. Is it a CSV export?" });
     }
+  };
+
+  /** Re-read the same file with the other day/month order. */
+  const changeDateOrder = async (dateOrder: DateOrder) => {
+    if (stage.kind !== "ready") return;
+    const ready = stage;
+    const result = await prepareInWorker(ready.text, undefined, { dateOrder });
+    if (result.ok) setStage({ ...ready, prepared: result.prepared });
   };
 
   const upload = useMutation({
@@ -238,6 +246,7 @@ export default function Upload() {
               busy={upload.isPending}
               onUpload={(force) => upload.mutate({ force })}
               onCancel={reset}
+              onDateOrder={changeDateOrder}
             />
           )}
 
@@ -387,11 +396,13 @@ function ReadyCard({
   busy,
   onUpload,
   onCancel,
+  onDateOrder,
 }: {
   stage: Extract<Stage, { kind: "ready" }>;
   busy: boolean;
   onUpload: (force: boolean) => void;
   onCancel: () => void;
+  onDateOrder: (order: DateOrder) => void;
 }) {
   const p = stage.prepared;
   const used = p.format.usedColumns.filter((c) => !p.format.personalColumns.includes(c));
@@ -416,13 +427,37 @@ function ReadyCard({
         </p>
       )}
 
-      {p.skippedCount > 0 && (
+      {p.dateOrder.relevant && <DateOrderLine prepared={p} onDateOrder={onDateOrder} />}
+
+      {p.corrections.length > 0 && (
+        <Notice
+          tone="info"
+          title={UPLOAD.correctionsTitle}
+          items={p.corrections.map((c) => UPLOAD.correction(c.kind, c.count, c.examples))}
+        />
+      )}
+
+      {p.warnings.length > 0 && (
         <Notice
           tone="warn"
-          title={`${p.skippedCount} row${p.skippedCount === 1 ? "" : "s"} will be skipped`}
-          body={Object.entries(p.skipped)
-            .map(([why, n]) => `${n} ${why}`)
-            .join(" · ")}
+          title={UPLOAD.warningsTitle}
+          items={p.warnings.map((w) => UPLOAD.warning(w.kind, w.count, w.examples))}
+        />
+      )}
+
+      {p.skippedCount > 0 && (
+        <Notice
+          tone={p.rows.length ? "warn" : "error"}
+          title={
+            p.rows.length
+              ? `${p.skippedCount} row${p.skippedCount === 1 ? "" : "s"} will be skipped`
+              : UPLOAD.nothingUsable(p.skippedCount)
+          }
+          items={Object.entries(p.skipped).map(([why, n]) => {
+            const ex = p.skipExamples[why as keyof typeof p.skipExamples];
+            return `${n} ${why}${ex?.length ? ` (e.g. ${ex.map((e) => `"${e}"`).join(", ")})` : ""}`;
+          })}
+          body={!p.rows.length && p.skipped["missing or invalid date"] && p.dateOrder.relevant ? UPLOAD.tryDateSwitch : undefined}
         />
       )}
 
@@ -489,6 +524,39 @@ function ReadyCard({
           Choose a different file
         </button>
       </div>
+    </div>
+  );
+}
+
+const ORDER_LABEL: Record<DateOrder, string> = { dmy: "day/month/year", mdy: "month/day/year" };
+
+function DateOrderLine({ prepared: p, onDateOrder }: { prepared: Prepared; onDateOrder: (o: DateOrder) => void }) {
+  const { order, ambiguous, overridden, reason, example, exampleIso } = p.dateOrder;
+  const other: DateOrder = order === "dmy" ? "mdy" : "dmy";
+  const why = overridden ? UPLOAD.dateOrderWhy.chosen : UPLOAD.dateOrderWhy[reason];
+  return (
+    <div
+      className={`rounded-lg p-3 text-sm flex gap-2 items-start flex-wrap ${
+        ambiguous && !overridden ? "bg-amber-50 text-amber-800" : "bg-border/20"
+      }`}
+    >
+      <CalendarDays className="w-4 h-4 mt-0.5 flex-shrink-0" />
+      <div className="flex-1 min-w-[12rem]">
+        <div>
+          Dates read as <strong>{ORDER_LABEL[order]}</strong>
+          {example && exampleIso && (
+            <>
+              {" "}
+              (“{example}” → {shortDate(exampleIso)})
+            </>
+          )}
+          .
+        </div>
+        <div className="text-xs mt-0.5 opacity-80">{why}</div>
+      </div>
+      <button className="btn-ghost border border-border text-xs" onClick={() => onDateOrder(other)}>
+        Switch to {ORDER_LABEL[other]}
+      </button>
     </div>
   );
 }
@@ -582,17 +650,37 @@ function Progress({ value }: { value: number }) {
   );
 }
 
-function Notice({ tone, title, body }: { tone: "warn" | "error"; title: string; body?: string }) {
+const NOTICE_TONE = {
+  error: "bg-red-50 text-red-700",
+  warn: "bg-amber-50 text-amber-800",
+  info: "bg-accent/5 border border-accent/20",
+};
+
+function Notice({
+  tone,
+  title,
+  body,
+  items,
+}: {
+  tone: "warn" | "error" | "info";
+  title: string;
+  body?: string;
+  items?: string[];
+}) {
+  const Icon = tone === "info" ? Sparkles : AlertTriangle;
   return (
-    <div
-      className={`rounded-lg p-3 text-sm flex gap-2 ${
-        tone === "error" ? "bg-red-50 text-red-700" : "bg-amber-50 text-amber-800"
-      }`}
-    >
-      <AlertTriangle className="w-4 h-4 mt-0.5 flex-shrink-0" />
+    <div className={`rounded-lg p-3 text-sm flex gap-2 ${NOTICE_TONE[tone]}`}>
+      <Icon className={`w-4 h-4 mt-0.5 flex-shrink-0 ${tone === "info" ? "text-accent" : ""}`} />
       <div>
         <div className="font-medium">{title}</div>
-        {body && <div className="text-xs mt-0.5">{body}</div>}
+        {items && items.length > 0 && (
+          <ul className="text-xs mt-1 space-y-0.5 list-disc pl-4">
+            {items.map((it) => (
+              <li key={it}>{it}</li>
+            ))}
+          </ul>
+        )}
+        {body && <div className="text-xs mt-1">{body}</div>}
       </div>
     </div>
   );

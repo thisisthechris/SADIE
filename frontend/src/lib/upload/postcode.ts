@@ -4,12 +4,17 @@
  * imports/parsers.py::_clean_postcode.
  */
 
+const isSplitInward = (parts: string[]) => parts.length === 3 && /^\d$/.test(parts[1]) && /^[A-Z]{2}$/.test(parts[2]);
+
+/** True for exports that write 'PL4 5 HN' instead of 'PL4 5HN'. */
+export function hasSplitInward(raw: string): boolean {
+  return isSplitInward((raw ?? "").trim().toUpperCase().split(/\s+/).filter(Boolean));
+}
+
 /** Fix exports that write 'PL4 5 HN' instead of 'PL4 5HN'. */
 function cleanPostcode(raw: string): string {
   const parts = (raw ?? "").trim().toUpperCase().split(/\s+/).filter(Boolean);
-  if (parts.length === 3 && /^\d$/.test(parts[1]) && /^[A-Z]{2}$/.test(parts[2])) {
-    return `${parts[0]} ${parts[1]}${parts[2]}`;
-  }
+  if (isSplitInward(parts)) return `${parts[0]} ${parts[1]}${parts[2]}`;
   return parts.join(" ");
 }
 

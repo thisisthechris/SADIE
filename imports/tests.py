@@ -7,6 +7,7 @@ zero PII leakage into the database.
 """
 
 import tempfile
+from datetime import date
 from pathlib import Path
 
 from django.core.management import call_command
@@ -24,6 +25,9 @@ from organisations.models import Organisation
 from .hashing import hash_email, normalize_email
 from .parsers import (
     UnknownOrganisationCode,
+    _parse_dt,
+    infer_date_order,
+    match_header,
     parse_digitickets_row,
     parse_eventbrite_row,
     parse_monday_row,
@@ -242,6 +246,40 @@ class ParserTest(TestCase):
         self.assertIsNone(parse_eventbrite_row(row, "Theatre"))
 
 
+class MessyInputTest(TestCase):
+    """Spreadsheet re-saves: US/slashed dates, renamed columns, status variants."""
+
+    def test_parse_dt_formats(self):
+        self.assertEqual(_parse_dt("9/27/26", "mdy").date(), date(2026, 9, 27))
+        self.assertIsNone(_parse_dt("9/27/26", "dmy"))
+        self.assertEqual(_parse_dt("03/11/2026").date(), date(2026, 11, 3))
+        self.assertEqual(_parse_dt("2026/08/10 08:00:00").date(), date(2026, 8, 10))
+        self.assertEqual(_parse_dt("2026-08-10 18:00").date(), date(2026, 8, 10))
+        self.assertEqual(_parse_dt("46292").date(), date(2026, 9, 27))
+
+    def test_infer_date_order(self):
+        self.assertEqual(infer_date_order([("9/27/26", "2026/08/10 08:00:00")]), "mdy")
+        self.assertEqual(infer_date_order([("27/9/26", None)]), "dmy")
+        # Ambiguous event date: month-first keeps the purchase before the event.
+        self.assertEqual(infer_date_order([("11/6/26", "2026/10/08 09:00:00")]), "mdy")
+        self.assertEqual(infer_date_order([("03/04/26", None)]), "dmy")
+
+    def test_match_header_ignores_case_order_and_extras(self):
+        header = ["event date", "EMAIL", "Postcode", "Event Name", "Order_ID", "First_Name", "Last_Name",
+                  "Ticket_Type", "Quantity", "Ticket_Price", "Purchase_Date", "Attendance_Status", "Notes"]
+        match = match_header(header)
+        self.assertIs(match.parser, parse_eventbrite_row)
+        self.assertEqual(match.rename["event date"], "Event_Date")
+        self.assertIsNone(match_header(header[1:]))
+
+    def test_status_variants(self):
+        row = {"Event_Name": "Show", "Event_Date": "2026-10-27", "Email": "a@example.com", "Postcode": "PL1 1AA",
+               "Quantity": "2"}
+        for status, attended in (("Checked In", 2), ("attended", 2), ("PARTIAL", 2), ("no show", 0)):
+            booking = parse_eventbrite_row({**row, "Attendance_Status": status}, "PC")
+            self.assertEqual(booking.attended_count, attended, status)
+
+
 EVENTBRITE_CSV = """Order_ID,Event_Name,Event_Date,First_Name,Last_Name,Email,Postcode,Ticket_Type,Quantity,Ticket_Price,Purchase_Date,Attendance_Status
 EVB-PC-399641,Classic Revisited,2026-10-27,Sophie,Jackson,sophie.jackson86@yahoo.co.uk,PL6 6 SK,General Admission,1,20.65,2026-08-10 18:00,Attended
 EVB-PC-902464,Classic Revisited,2026-10-27,Megan,Morgan,megan.morgan72@outlook.com,TQ12 7 OO,General Admission,1,20.65,2026-08-30 16:00:00.000003,No-show
@@ -313,3 +351,15 @@ class EndToEndImportTest(TestCase):
         call_command("import_partner_csv", path=str(self.base_path), clear=True)
         # Re-importing after --clear should produce the same counts, not double them.
         self.assertEqual(UserHashInteraction.objects.count(), first_count)
+
+    def test_us_dated_export_infers_month_first(self):
+        # Shaped like a client's Excel re-save: ambiguous event date, year-first purchase date.
+        (self.base_path / "PC" / "PC002_Eventbrite.csv").write_text(
+            "order id,Event_Name,Event_Date,First_Name,Last_Name,Email,Postcode,Ticket_Type,Quantity,"
+            "Ticket_Price,Purchase_Date,Attendance_Status\n"
+            "EVB-1,Art Evening,11/6/26,Dan,Moore,dan@example.com,PL9 5 WM,GA,1,4.12,2026/10/08 09:00:00,Partial\n"
+        )
+        call_command("import_partner_csv", path=str(self.base_path))
+        event = Event.objects.get(title="Art Evening")
+        self.assertEqual(event.start_datetime.date(), date(2026, 11, 6))
+        self.assertEqual(PostcodeTicketPurchase.objects.get(event=event).purchase_date, date(2026, 10, 8))

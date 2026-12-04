@@ -115,9 +115,34 @@ export const UPLOAD = {
   privacyTitle: "Anonymising on your device",
   privacyLine: "Emails are turned into one-way codes here. Only the codes are sent.",
   unrecognisedTitle: "We don't recognise these columns",
-  unrecognisedHint: "Please export one of these formats without renaming or reordering columns:",
+  unrecognisedHint:
+    "Please export one of these formats. Column order, capitals and spaces don't matter, and extra columns are fine, but every column listed needs to be there:",
   duplicateTitle: "Looks like you've uploaded this file before",
   duplicateHint: "Uploading it again would double-count these bookings.",
+  correctionsTitle: "We tidied up your file",
+  correction: (kind: "headers" | "postcode-spacing" | "status-synonym", n: number, examples: string[]) =>
+    ({
+      headers: `Matched ${n} column name${n === 1 ? "" : "s"} written differently (${examples.join(", ")})`,
+      "postcode-spacing": `Fixed ${n.toLocaleString()} postcode${n === 1 ? "" : "s"} with a stray space (like “PL4 5 HN”)`,
+      "status-synonym": `Read ${n.toLocaleString()} attendance status${n === 1 ? "" : "es"} such as ${examples.map((e) => `“${e}”`).join(", ")} as attended`,
+    })[kind],
+  warningsTitle: "Worth a quick check",
+  warning: (kind: "status-unknown" | "purchase-after-event" | "far-dates", n: number, examples: string[]) =>
+    ({
+      "status-unknown": `${n.toLocaleString()} booking${n === 1 ? " has" : "s have"} an attendance status we don't recognise (${examples.map((e) => `“${e}”`).join(", ")}), counted as not attended`,
+      "purchase-after-event": `${n.toLocaleString()} booking${n === 1 ? " was" : "s were"} bought after the event date (e.g. ${examples[0]}). If that looks wrong, try switching the date order.`,
+      "far-dates": `${n.toLocaleString()} event date${n === 1 ? " is" : "s are"} more than two years from today (e.g. ${examples.join(", ")})`,
+    })[kind],
+  nothingUsable: (n: number) => `None of the ${n.toLocaleString()} rows could be used`,
+  tryDateSwitch: "Most problems here are dates. Try “Switch” on the date line above, or re-export with dates as YYYY-MM-DD.",
+  dateOrderWhy: {
+    "day-over-12": "Some dates only make sense this way round (the first number is over 12).",
+    "month-over-12": "Some dates only make sense this way round (the middle number is over 12).",
+    "purchase-before-event": "Reading them this way puts every purchase before its event.",
+    "uk-default": "Every date here could be read either way, so we've assumed UK order. Please check the example.",
+    mixed: "This file mixes both orders. We've used the more common one; some rows may be skipped.",
+    chosen: "You chose this order.",
+  },
   previewTitle: "Exactly what we'll send",
   previewHint: "These are the first rows of the upload. Everything else in your file stays here.",
   staysHere: "Stays on your device",

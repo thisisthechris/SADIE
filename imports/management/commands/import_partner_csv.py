@@ -25,7 +25,7 @@ from django.db import transaction
 
 from analytics.caching import invalidate_stats_cache
 from analytics.journey_flows import rebuild_journey_flows
-from imports.parsers import UnknownOrganisationCode, get_parser_for_header, resolve_org_code
+from imports.parsers import DATE_COLUMNS, UnknownOrganisationCode, infer_date_order, match_header, resolve_org_code
 from imports.services import ImportContext, clear_partner_data
 
 SKIP_FILES = {"_conversion_manifest.csv"}
@@ -111,21 +111,25 @@ class Command(BaseCommand):
         with open(csv_path, newline="", encoding="utf-8-sig") as fh:
             reader = csv.DictReader(fh)
             header = reader.fieldnames or []
-            match = get_parser_for_header(header)
+            match = match_header(header)
             if match is None:
                 self.stderr.write(self.style.WARNING(f"Skipping {csv_path.name}: unrecognised column headers"))
                 return 0, 0
-            parser_fn, _label = match
+            rows = [{match.rename.get(k, k): v for k, v in row.items()} for row in reader]
 
-            rows_ok = 0
-            rows_skipped = 0
-            for row in reader:
-                booking = parser_fn(row, org_code)
-                if booking is None:
-                    rows_skipped += 1
-                    continue
-                rows_ok += 1
-                if not dry_run:
-                    ctx.record_booking(booking)
+        # Spreadsheet re-saves can flip dates to US order; decide per file.
+        event_col, purchase_col = DATE_COLUMNS[match.parser]
+        date_order = infer_date_order((r.get(event_col), r.get(purchase_col) if purchase_col else None) for r in rows)
+
+        rows_ok = 0
+        rows_skipped = 0
+        for row in rows:
+            booking = match.parser(row, org_code, date_order=date_order)
+            if booking is None:
+                rows_skipped += 1
+                continue
+            rows_ok += 1
+            if not dry_run:
+                ctx.record_booking(booking)
 
         return rows_ok, rows_skipped

@@ -118,4 +118,31 @@ describe("Upload page", () => {
     expect(await screen.findByText(/don't recognise these columns/)).toBeInTheDocument();
     expect(apiMock.mock.calls.some(([, o]) => o?.method === "POST")).toBe(false);
   });
+
+  it("shows corrections and lets the user flip the date order", async () => {
+    renderPage();
+    const input = await fileInput();
+    const text = [header, "EVB-1,Gig,3/4/26,Jane,Doe,jane@example.com,PL4 5 HN,GA,1,8.00,,Attended"].join("\n");
+    fireEvent.change(input, { target: { files: [csvFile(text)] } });
+
+    expect(await screen.findByText(/We tidied up your file/)).toBeInTheDocument();
+    expect(screen.getByText(/Fixed 1 postcode/)).toBeInTheDocument();
+    expect(screen.getByText(/assumed UK order/)).toBeInTheDocument();
+    expect(screen.getByText(/→ 3 Apr 2026/)).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: /Switch to month\/day\/year/ }));
+    expect(await screen.findByText(/→ 4 Mar 2026/)).toBeInTheDocument();
+    expect(screen.getByText(/You chose this order/)).toBeInTheDocument();
+  });
+
+  it("explains when no rows are usable", async () => {
+    renderPage();
+    const input = await fileInput();
+    const text = [header, "EVB-1,Gig,soon,Jane,Doe,jane@example.com,PL4 5HN,GA,1,8.00,,Attended"].join("\n");
+    fireEvent.change(input, { target: { files: [csvFile(text)] } });
+
+    expect(await screen.findByText(/None of the 1 rows could be used/)).toBeInTheDocument();
+    expect(screen.getByText(/missing or invalid date \(e\.g\. "soon"\)/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Upload 0 bookings/ })).toBeDisabled();
+  });
 });
