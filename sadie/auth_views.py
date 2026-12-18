@@ -28,8 +28,15 @@ from rest_framework.decorators import api_view, permission_classes, throttle_cla
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.request import Request
 from rest_framework.response import Response
+from rest_framework.throttling import AnonRateThrottle
 
 logger = logging.getLogger(__name__)
+
+
+class LoginRateThrottle(AnonRateThrottle):
+    """Per-IP limit on login attempts, to slow password guessing."""
+
+    scope = "login"
 
 
 def _user_payload(user):
@@ -91,6 +98,7 @@ def me(request: Request) -> Response:
 
 @api_view(["POST"])
 @permission_classes([AllowAny])
+@throttle_classes([LoginRateThrottle])
 def login_view(request: Request) -> Response:
     username = (request.data.get("username") or "").strip()
     password = request.data.get("password") or ""

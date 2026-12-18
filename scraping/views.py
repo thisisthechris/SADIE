@@ -1,5 +1,7 @@
 """DRF endpoints for scraping admin: imported events review queue."""
 
+import logging
+
 from django.db import transaction
 from django.utils import timezone
 from rest_framework import permissions, status, viewsets
@@ -16,6 +18,8 @@ from .serializers import (
     ScrapeRunSerializer,
     ScrapeSourceSerializer,
 )
+
+logger = logging.getLogger(__name__)
 
 
 class IsStaffOrReadOnly(permissions.BasePermission):
@@ -114,8 +118,9 @@ class ImportedEventViewSet(viewsets.ReadOnlyModelViewSet):
                     ie.reviewed_at = now
                     ie.save()
                     results["updated"] += 1
-                except Exception as exc:  # pragma: no cover - defensive
-                    results["errors"].append({"id": ie.id, "reason": str(exc)})
+                except Exception:  # pragma: no cover - defensive
+                    logger.exception("Bulk review failed for imported event %s", ie.id)
+                    results["errors"].append({"id": ie.id, "reason": "Could not update this event."})
 
         return Response(results, status=status.HTTP_200_OK)
 

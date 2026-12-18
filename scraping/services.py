@@ -30,16 +30,15 @@ def geocode_postcode(postcode: str) -> tuple[float, float] | None:
             timeout=5,
         )
         if resp.status_code != 200:
-            logger.debug("postcodes.io returned %s for '%s'", resp.status_code, postcode)
+            logger.debug("postcodes.io returned %s", resp.status_code)
             return None
         data = resp.json()
         if data.get("status") == 200 and data.get("result"):
             lat = data["result"]["latitude"]
             lng = data["result"]["longitude"]
-            logger.info("Geocoded '%s' → (%.5f, %.5f)", postcode, lat, lng)
             return (lat, lng)
     except requests.RequestException as exc:
-        logger.warning("postcodes.io request failed for '%s': %s", postcode, exc)
+        logger.warning("postcodes.io request failed: %s", type(exc).__name__)
     return None
 
 

@@ -36,6 +36,18 @@ class AuthFlowTest(TestCase):
         )
         self.assertEqual(r.status_code, 401)
 
+    @override_settings(CACHES={"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"}})
+    def test_login_is_rate_limited(self):
+        from django.core.cache import cache
+
+        cache.clear()
+        codes = [
+            self.client.post("/api/auth/login/", {"username": "alice", "password": "wrong"}, format="json").status_code
+            for _ in range(11)
+        ]
+        self.assertEqual(codes[:10], [401] * 10)
+        self.assertEqual(codes[10], 429)
+
     def test_login_missing_fields(self):
         r = self.client.post("/api/auth/login/", {}, format="json")
         self.assertEqual(r.status_code, 400)

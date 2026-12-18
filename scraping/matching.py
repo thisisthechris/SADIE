@@ -67,13 +67,13 @@ def match_location(venue_name: str, venue_postcode: str, organisation: Organisat
         postcode_matches = qs.filter(postcode__iexact=venue_postcode.strip())
         if postcode_matches.count() == 1:
             loc = postcode_matches.first()
-            logger.info("Matched location by postcode '%s' → %s", venue_postcode, loc)
+            logger.info("Matched location by postcode → location %s", loc.pk)
             return loc
         # Multiple postcode matches — try narrowing by name
         if postcode_matches.count() > 1 and venue_name:
             for loc in postcode_matches:
                 if _similarity(venue_name, loc.name) >= LOCATION_MATCH_THRESHOLD:
-                    logger.info("Matched location by postcode+name → %s", loc)
+                    logger.info("Matched location by postcode+name → location %s", loc.pk)
                     return loc
 
     # Fall back to fuzzy name match
@@ -87,7 +87,7 @@ def match_location(venue_name: str, venue_postcode: str, organisation: Organisat
                 best_match = loc
 
         if best_ratio >= LOCATION_MATCH_THRESHOLD:
-            logger.info("Matched location by name '%s' → %s (%.0f%%)", venue_name, best_match, best_ratio * 100)
+            logger.info("Matched location by name → location %s (%.0f%%)", best_match.pk, best_ratio * 100)
             return best_match
 
     return None

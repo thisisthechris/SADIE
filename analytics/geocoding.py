@@ -195,7 +195,7 @@ def geocode_postcode_bulk(postcodes: list[str], skip_cached: bool = True) -> dic
 
             data = resp.json()
             if not isinstance(data.get("result"), list):
-                logger.warning("Unexpected postcodes.io response: %s", data)
+                logger.warning("Unexpected postcodes.io bulk response shape (status %s)", data.get("status"))
                 api_failed.extend(chunk)
                 continue
 
@@ -217,7 +217,6 @@ def geocode_postcode_bulk(postcodes: list[str], skip_cached: bool = True) -> dic
                             "geocoded_at": __import__("django.utils.timezone", fromlist=["now"]).now(),
                         },
                     )
-                    logger.info("Geocoded '%s' (API) → (%.5f, %.5f)", pc, lat, lng)
                 else:
                     # API returned null, try fallback
                     api_failed.append(pc)
@@ -229,6 +228,7 @@ def geocode_postcode_bulk(postcodes: list[str], skip_cached: bool = True) -> dic
     postcodes_for_fallback.extend(api_failed)
 
     # Handle postcodes via fallback centroids
+    fallback_misses = 0
     for pc in postcodes_for_fallback:
         oc = _extract_outcode(pc)
         if oc in OUTCODE_CENTROIDS:
@@ -243,15 +243,16 @@ def geocode_postcode_bulk(postcodes: list[str], skip_cached: bool = True) -> dic
                     "geocoded_at": __import__("django.utils.timezone", fromlist=["now"]).now(),
                 },
             )
-            logger.info("Geocoded '%s' (fallback via outcode %s) → (%.5f, %.5f)", pc, oc, lat, lng)
         else:
             result[pc] = None
             PostcodeGeo.objects.update_or_create(
                 postcode=pc,
                 defaults={"status": "failed"},
             )
-            logger.warning("No geocoding available for '%s' (outcode %s not in centroids)", pc, oc)
+            fallback_misses += 1
 
+    if fallback_misses:
+        logger.warning("No geocoding available for %d postcode(s) (outcode not in centroids)", fallback_misses)
     return result
 
 
@@ -295,7 +296,7 @@ def cluster_points(
         total = point.get("total", 0)
 
         if lat is None or lng is None:
-            logger.warning("Point missing lat/lng: %s", point)
+            logger.warning("Skipping a point with no lat/lng")
             continue
 
         # Snap to grid
@@ -314,21 +315,14 @@ def cluster_points(
 
     # Build output, apply privacy filters
     clustered = []
+    suppressed = 0
     for (cell_x, cell_y), cell_data in grid.items():
         postcode_count = len(cell_data["postcodes"])
         total_interactions = cell_data["total"]
 
         # Apply privacy thresholds
         if postcode_count < min_postcodes or total_interactions < min_interactions:
-            logger.debug(
-                "Suppressing cluster (cell %s, %s): %d postcodes, %d interactions (min %d, %d)",
-                cell_x,
-                cell_y,
-                postcode_count,
-                total_interactions,
-                min_postcodes,
-                min_interactions,
-            )
+            suppressed += 1
             continue
 
         # Compute cluster centroid
@@ -345,4 +339,6 @@ def cluster_points(
             }
         )
 
+    if suppressed:
+        logger.debug("Suppressed %d cluster(s) below privacy thresholds", suppressed)
     return sorted(clustered, key=lambda x: x["total"], reverse=True)

@@ -1,3 +1,5 @@
+from urllib.parse import quote
+
 from django.db import IntegrityError, transaction
 from django.db.models import Q
 from django.shortcuts import get_object_or_404, redirect
@@ -54,6 +56,8 @@ class SavedViewViewSet(viewsets.ModelViewSet):
 def short_link(request, slug: str):
     """Public short-link redirect: /v/<slug>/ → SPA resolver page."""
     view = get_object_or_404(SavedView, slug=slug)
+    # Build the target from the stored slug, not the URL, so the redirect is always same-site.
+    safe_slug = quote(view.slug, safe="")
     if not view.is_public and not (request.user.is_authenticated and view.user_id == request.user.id):
-        return redirect(f"/login/?next=/v/{slug}/")
-    return redirect(f"/insights/v/{slug}/")
+        return redirect(f"/login/?next=/v/{safe_slug}/")
+    return redirect(f"/insights/v/{safe_slug}/")

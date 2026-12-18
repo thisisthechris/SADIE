@@ -142,6 +142,7 @@ REST_FRAMEWORK = {
     ],
     "DEFAULT_THROTTLE_RATES": {
         "anon": "1000/day",
+        "login": "10/minute",
         "upload": "200/hour",
     },
     "DEFAULT_PAGINATION_CLASS": "sadie.pagination.StandardPagination",
