@@ -10,6 +10,7 @@ except Exception:
     _HAS_GIS = False
 
 from .models import Location, Organisation, OrgGoal
+from .permissions import is_org_editor
 
 
 class LocationSerializer(_GeoBase):
@@ -115,6 +116,10 @@ class OrganisationSerializer(serializers.ModelSerializer):
         ]
 
     def get_members(self, obj):
+        # Member names and emails are only for people who can manage the organisation.
+        request = self.context.get("request")
+        if not (request and is_org_editor(request.user, obj)):
+            return []
         users = obj.members.all().only("id", "username", "email", "first_name", "last_name")
         return [
             {

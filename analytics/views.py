@@ -1,6 +1,6 @@
 import django_filters
 from rest_framework import viewsets
-from rest_framework.permissions import IsAuthenticatedOrReadOnly
+from rest_framework.permissions import IsAuthenticated
 
 from .models import PostcodeAreaInteraction, UserHashInteraction
 from .serializers import (
@@ -30,7 +30,7 @@ class PostcodeInteractionFilter(django_filters.FilterSet):
 class UserHashInteractionViewSet(viewsets.ReadOnlyModelViewSet):
     queryset = UserHashInteraction.objects.select_related("organisation", "event", "location").all()
     serializer_class = UserHashInteractionSerializer
-    permission_classes = [IsAuthenticatedOrReadOnly]
+    permission_classes = [IsAuthenticated]
     filterset_class = UserHashInteractionFilter
     search_fields = ["user_hash", "organisation__name"]
     ordering_fields = ["interaction_date", "created_at"]
@@ -39,7 +39,7 @@ class UserHashInteractionViewSet(viewsets.ReadOnlyModelViewSet):
 class PostcodeAreaInteractionViewSet(viewsets.ReadOnlyModelViewSet):
     queryset = PostcodeAreaInteraction.objects.select_related("organisation").all()
     serializer_class = PostcodeAreaInteractionSerializer
-    permission_classes = [IsAuthenticatedOrReadOnly]
+    permission_classes = [IsAuthenticated]
     filterset_class = PostcodeInteractionFilter
     search_fields = ["postcode", "area", "organisation__name"]
     ordering_fields = ["period_end", "interaction_count"]

@@ -1,5 +1,6 @@
 """Tests for analytics/caching.py — the response cache decorator + invalidation helper."""
 
+from django.contrib.auth.models import User
 from django.core.cache import cache
 from django.test import TestCase, override_settings
 from django.utils import timezone
@@ -16,6 +17,7 @@ class CachedResponseTest(TestCase):
     def setUp(self):
         cache.clear()
         self.c = APIClient()
+        self.c.force_authenticate(User.objects.get_or_create(username="viewer")[0])
         self.org = Organisation.objects.create(name="Cache Test Org")
         Event.objects.create(organisation=self.org, title="Show", start_datetime=timezone.now())
 

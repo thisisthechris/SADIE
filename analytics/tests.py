@@ -1,3 +1,4 @@
+from django.contrib.auth.models import User
 from django.test import TestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
@@ -258,11 +259,25 @@ class ReportSubscriptionAndDownloadTest(TestCase):
         self.org.members.add(self.member)
         self.client = APIClient()
 
-    def test_get_creates_default_subscription(self):
-        self.client.force_authenticate(self.member)
+    def test_get_returns_default_subscription_without_saving(self):
+        from analytics.models import OrgReportSubscription
+
+        self.client.force_authenticate(self.outsider)
         r = self.client.get(f"/api/analytics/reports/organisations/{self.org.pk}/subscription/")
         self.assertEqual(r.status_code, 200)
         self.assertEqual(r.data["frequency"], "off")
+        self.assertFalse(OrgReportSubscription.objects.exists())
+
+    def test_subscription_requires_login(self):
+        r = self.client.get(f"/api/analytics/reports/organisations/{self.org.pk}/subscription/")
+        self.assertEqual(r.status_code, 403)
+
+    def test_download_rejects_unbounded_range(self):
+        self.client.force_authenticate(self.member)
+        r = self.client.get(
+            f"/api/analytics/reports/organisations/{self.org.pk}/pdf/?date_from=1900-01-01&date_to=2026-01-01"
+        )
+        self.assertEqual(r.status_code, 400)
 
     def test_member_can_update_own_org_subscription(self):
         self.client.force_authenticate(self.member)
@@ -345,8 +360,14 @@ class RefreshDailyStatsSnapshotTaskTest(TestCase):
 
 
 class AnalyticsAPITest(TestCase):
+    def test_analytics_api_requires_login(self):
+        anon = APIClient()
+        for url in ("/api/analytics/interactions/", "/api/analytics/postcodes/", "/api/analytics/stats/summary/"):
+            self.assertEqual(anon.get(url).status_code, 403, url)
+
     def setUp(self):
         self.client = APIClient()
+        self.client.force_authenticate(User.objects.get_or_create(username="viewer")[0])
         self.org = make_org()
         self.event = Event.objects.create(
             organisation=self.org,

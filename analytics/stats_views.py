@@ -44,7 +44,7 @@ from datetime import date, time, timedelta
 from django.db.models import Avg, Count, DurationField, ExpressionWrapper, F, Sum
 from django.db.models.functions import ExtractHour, ExtractIsoWeekDay, TruncMonth
 from rest_framework.decorators import api_view, permission_classes
-from rest_framework.permissions import IsAuthenticatedOrReadOnly
+from rest_framework.permissions import IsAuthenticated
 from rest_framework.request import Request
 from rest_framework.response import Response
 
@@ -74,7 +74,7 @@ def _filtered(request: Request):
 
 
 @api_view(["GET"])
-@permission_classes([IsAuthenticatedOrReadOnly])
+@permission_classes([IsAuthenticated])
 @cached_response(timeout=900)
 def summary(request: Request) -> Response:
     """Top-line counts for the SPA home page."""
@@ -110,7 +110,7 @@ def summary(request: Request) -> Response:
 
 
 @api_view(["GET"])
-@permission_classes([IsAuthenticatedOrReadOnly])
+@permission_classes([IsAuthenticated])
 @cached_response(timeout=900)
 def top_orgs(request: Request) -> Response:
     """Top organisations by filtered-event count."""
@@ -125,7 +125,7 @@ def top_orgs(request: Request) -> Response:
 
 
 @api_view(["GET"])
-@permission_classes([IsAuthenticatedOrReadOnly])
+@permission_classes([IsAuthenticated])
 @cached_response(timeout=900)
 def top_categories(request: Request) -> Response:
     """Top categories by filtered-event count."""
@@ -151,7 +151,7 @@ def _pct(part: int, total: int) -> float:
 
 
 @api_view(["GET"])
-@permission_classes([IsAuthenticatedOrReadOnly])
+@permission_classes([IsAuthenticated])
 @cached_response(timeout=900)
 def free_vs_paid(request: Request) -> Response:
     """Events and attendance split by free / paid / unknown pricing.
@@ -184,7 +184,7 @@ def free_vs_paid(request: Request) -> Response:
 
 
 @api_view(["GET"])
-@permission_classes([IsAuthenticatedOrReadOnly])
+@permission_classes([IsAuthenticated])
 @cached_response(timeout=900)
 def interactions_timeseries(request: Request) -> Response:
     """Interaction totals per week, month or quarter (``bucket``) for trend line charts."""
@@ -213,7 +213,7 @@ def interactions_timeseries(request: Request) -> Response:
 
 
 @api_view(["GET"])
-@permission_classes([IsAuthenticatedOrReadOnly])
+@permission_classes([IsAuthenticated])
 @cached_response(timeout=900)
 def interactions_by_type(request: Request) -> Response:
     """Breakdown of interactions by ``interaction_type``."""
@@ -223,7 +223,7 @@ def interactions_by_type(request: Request) -> Response:
 
 
 @api_view(["GET"])
-@permission_classes([IsAuthenticatedOrReadOnly])
+@permission_classes([IsAuthenticated])
 def event_stats(request: Request, event_id: int) -> Response:
     """Per-event interaction analytics: unique visitors, total count, monthly series."""
 
@@ -251,7 +251,7 @@ def event_stats(request: Request, event_id: int) -> Response:
 
 
 @api_view(["GET"])
-@permission_classes([IsAuthenticatedOrReadOnly])
+@permission_classes([IsAuthenticated])
 @cached_response(timeout=900)
 def postcode_aggregates(request: Request) -> Response:
     """Per-postcode-area sums of interaction count.
@@ -302,7 +302,7 @@ def _comparison_context(request: Request):
 
 
 @api_view(["GET"])
-@permission_classes([IsAuthenticatedOrReadOnly])
+@permission_classes([IsAuthenticated])
 @cached_response(timeout=900)
 def headline(request: Request) -> Response:
     """Headline stats for org insights: events & unique attendees, latest period vs the one before.
@@ -369,7 +369,7 @@ def headline(request: Request) -> Response:
 
 
 @api_view(["GET"])
-@permission_classes([IsAuthenticatedOrReadOnly])
+@permission_classes([IsAuthenticated])
 @cached_response(timeout=900)
 def visitors_new_returning(request: Request) -> Response:
     """New vs returning visitor counts per bucket (week, month or quarter).
@@ -423,7 +423,7 @@ def visitors_new_returning(request: Request) -> Response:
 
 
 @api_view(["GET"])
-@permission_classes([IsAuthenticatedOrReadOnly])
+@permission_classes([IsAuthenticated])
 @cached_response(timeout=900)
 def activity_by_weekday(request: Request) -> Response:
     """Event count and interaction count by weekday (0=Monday, 6=Sunday).
@@ -479,7 +479,7 @@ def activity_by_weekday(request: Request) -> Response:
 
 
 @api_view(["GET"])
-@permission_classes([IsAuthenticatedOrReadOnly])
+@permission_classes([IsAuthenticated])
 @cached_response(timeout=900)
 def category_trends(request: Request) -> Response:
     """Interaction counts per bucket (week, month or quarter) grouped by category.
@@ -526,7 +526,7 @@ def category_trends(request: Request) -> Response:
 
 
 @api_view(["GET"])
-@permission_classes([IsAuthenticatedOrReadOnly])
+@permission_classes([IsAuthenticated])
 @cached_response(timeout=900)
 def top_venues(request: Request) -> Response:
     """Top locations (venues) by event count and interaction count.
@@ -587,7 +587,7 @@ def top_venues(request: Request) -> Response:
 
 
 @api_view(["GET"])
-@permission_classes([IsAuthenticatedOrReadOnly])
+@permission_classes([IsAuthenticated])
 @cached_response(timeout=900)
 def engagement(request: Request) -> Response:
     """Engagement for the latest period vs the one before, plus buzz (interactions per event).
@@ -637,7 +637,7 @@ def engagement(request: Request) -> Response:
 
 
 @api_view(["GET"])
-@permission_classes([IsAuthenticatedOrReadOnly])
+@permission_classes([IsAuthenticated])
 @cached_response(timeout=900)
 def peak_times(request: Request) -> Response:
     """Event count by hour-of-day (0-23), based on ``start_datetime``.
@@ -674,7 +674,7 @@ def peak_times(request: Request) -> Response:
 
 
 @api_view(["GET"])
-@permission_classes([IsAuthenticatedOrReadOnly])
+@permission_classes([IsAuthenticated])
 @cached_response(timeout=900)
 def attendance_frequency(request: Request) -> Response:
     """Distribution of how many distinct events each visitor has attended.
@@ -742,7 +742,7 @@ def attendance_frequency(request: Request) -> Response:
 
 
 @api_view(["GET"])
-@permission_classes([IsAuthenticatedOrReadOnly])
+@permission_classes([IsAuthenticated])
 @cached_response(timeout=900)
 def event_lead_time(request: Request) -> Response:
     """Average lead time (days) between an event being scraped in and taking place.
@@ -798,7 +798,7 @@ def event_lead_time(request: Request) -> Response:
 
 
 @api_view(["GET"])
-@permission_classes([IsAuthenticatedOrReadOnly])
+@permission_classes([IsAuthenticated])
 @cached_response(timeout=900)
 def lead_time_trend(request: Request) -> Response:
     """Average lead time (days) between scrape and event date, per bucket.
@@ -861,7 +861,7 @@ def _top_districts_limit(request: Request, default: int = 8, maximum: int = 20) 
 
 
 @api_view(["GET"])
-@permission_classes([IsAuthenticatedOrReadOnly])
+@permission_classes([IsAuthenticated])
 @cached_response(timeout=900)
 def peak_times_by_postcode(request: Request) -> Response:
     """Interaction volume by daypart (Morning/Afternoon/Evening/Night), per postcode district.
@@ -909,7 +909,7 @@ def peak_times_by_postcode(request: Request) -> Response:
 
 
 @api_view(["GET"])
-@permission_classes([IsAuthenticatedOrReadOnly])
+@permission_classes([IsAuthenticated])
 @cached_response(timeout=900)
 def event_types_by_postcode(request: Request) -> Response:
     """Interaction volume by event category, per postcode district.
@@ -963,7 +963,7 @@ def event_types_by_postcode(request: Request) -> Response:
 
 
 @api_view(["GET"])
-@permission_classes([IsAuthenticatedOrReadOnly])
+@permission_classes([IsAuthenticated])
 @cached_response(timeout=900)
 def postcode_engagement_trend(request: Request) -> Response:
     """Interaction totals per bucket for the top 5 postcode districts.
@@ -1015,7 +1015,7 @@ def postcode_engagement_trend(request: Request) -> Response:
 
 
 @api_view(["GET"])
-@permission_classes([IsAuthenticatedOrReadOnly])
+@permission_classes([IsAuthenticated])
 @cached_response(timeout=900)
 def ticket_volume_trend(request: Request) -> Response:
     """Ticket-purchase volume (tickets + orders) per bucket, from ``PostcodeTicketPurchase``.
@@ -1049,7 +1049,7 @@ def ticket_volume_trend(request: Request) -> Response:
 
 
 @api_view(["GET"])
-@permission_classes([IsAuthenticatedOrReadOnly])
+@permission_classes([IsAuthenticated])
 @cached_response(timeout=900)
 def peak_times_tickets(request: Request) -> Response:
     """Ticket volume by hour-of-day, based on the linked event's start time.
@@ -1096,7 +1096,7 @@ def peak_times_tickets(request: Request) -> Response:
 
 
 @api_view(["GET"])
-@permission_classes([IsAuthenticatedOrReadOnly])
+@permission_classes([IsAuthenticated])
 @cached_response(timeout=900)
 def weather_correlation(request: Request) -> Response:
     """Daily interactions + ticket volume joined with Plymouth weather.

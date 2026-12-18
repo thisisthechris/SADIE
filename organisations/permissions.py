@@ -2,11 +2,9 @@ from rest_framework.permissions import SAFE_METHODS, BasePermission
 
 
 class IsOrgEditor(BasePermission):
-    """Read for anyone; write for staff or members of org (or its parent)."""
+    """Read for any signed-in user; write for staff or members of org (or its parent)."""
 
     def has_permission(self, request, view):
-        if request.method in SAFE_METHODS:
-            return True
         return bool(request.user and request.user.is_authenticated)
 
     def has_object_permission(self, request, view, obj):
@@ -39,11 +37,9 @@ def is_org_editor(user, org) -> bool:
 
 
 class IsOrgGoalEditor(BasePermission):
-    """Read for anyone; write for staff or members of the goal's org (or its parent)."""
+    """Read for any signed-in user; write for staff or members of the goal's org (or its parent)."""
 
     def has_permission(self, request, view):
-        if request.method in SAFE_METHODS:
-            return True
         return bool(request.user and request.user.is_authenticated)
 
     def has_object_permission(self, request, view, obj):

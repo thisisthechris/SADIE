@@ -23,7 +23,7 @@ from datetime import timedelta
 from django.db.models.expressions import RawSQL
 from django.utils import timezone
 from rest_framework.decorators import api_view, permission_classes
-from rest_framework.permissions import IsAuthenticatedOrReadOnly
+from rest_framework.permissions import IsAuthenticated
 from rest_framework.request import Request
 from rest_framework.response import Response
 
@@ -56,7 +56,7 @@ def _serialize(e: Event, extra: dict | None = None) -> dict:
 
 
 @api_view(["GET"])
-@permission_classes([IsAuthenticatedOrReadOnly])
+@permission_classes([IsAuthenticated])
 def similar_events(request: Request, event_id: int) -> Response:
     limit = max(1, min(int(request.query_params.get("limit", 8)), 25))
     try:
@@ -110,7 +110,7 @@ def _haversine_km(lng1: float, lat1: float, lng2: float, lat2: float) -> float:
 
 
 @api_view(["GET"])
-@permission_classes([IsAuthenticatedOrReadOnly])
+@permission_classes([IsAuthenticated])
 def near_postcode(request: Request) -> Response:
     """Upcoming events within `km` of the supplied postcode-district centroid."""
     pc = (request.query_params.get("postcode") or "").strip().upper().split()[0:1]

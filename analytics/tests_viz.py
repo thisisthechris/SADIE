@@ -6,6 +6,7 @@ Smoke + correctness tests for ``/api/analytics/viz/*`` endpoints.
 
 from datetime import date, timedelta
 
+from django.contrib.auth.models import User
 from django.test import TestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
@@ -127,6 +128,7 @@ class VizEndpointsTest(TestCase):
 
     def setUp(self):
         self.c = APIClient()
+        self.c.force_authenticate(User.objects.get_or_create(username="viewer")[0])
 
     def test_event_points(self):
         r = self.c.get("/api/analytics/viz/event-points/")

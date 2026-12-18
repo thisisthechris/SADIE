@@ -11,6 +11,7 @@ from the aggregate-cohort ``PostcodeEventInteraction`` model.
 from datetime import timedelta
 
 from django.conf import settings
+from django.contrib.auth.models import User
 from django.test import TestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
@@ -67,6 +68,7 @@ class PostcodeTicketPurchaseTest(TestCase):
 
     def setUp(self):
         self.client = APIClient()
+        self.client.force_authenticate(User.objects.get_or_create(username="viewer")[0])
 
     # ── upload ──
 

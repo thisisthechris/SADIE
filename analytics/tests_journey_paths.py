@@ -6,6 +6,7 @@ Covers ``/api/analytics/viz/journeys-paths/`` and
 
 from datetime import date, timedelta
 
+from django.contrib.auth.models import User
 from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient
@@ -74,11 +75,12 @@ class JourneyPathwayTest(TestCase):
 
     def setUp(self):
         self.client = APIClient()
+        self.client.force_authenticate(User.objects.get_or_create(username="viewer")[0])
 
     # ── paths ──
 
-    def test_paths_requires_auth_for_write_only(self):
-        # Read-only endpoint allows anonymous GET (IsAuthenticatedOrReadOnly).
+    def test_paths_requires_login(self):
+        self.assertEqual(APIClient().get("/api/analytics/viz/journeys-paths/").status_code, 403)
         r = self.client.get("/api/analytics/viz/journeys-paths/")
         self.assertEqual(r.status_code, 200, r.content)
 

@@ -1,5 +1,7 @@
 from datetime import timezone
 
+from django.contrib.auth.models import User
+
 # Python 3.11+ has datetime.UTC, Python 3.10 uses timezone.utc
 try:
     from datetime import UTC
@@ -60,6 +62,7 @@ class LocationModelTest(TestCase):
 class OrganisationAPITest(TestCase):
     def setUp(self):
         self.client = APIClient()
+        self.client.force_authenticate(User.objects.get_or_create(username="viewer")[0])
         self.org = Organisation.objects.create(name="Gallery One", website="https://gallery.example.com")
 
     def test_list_organisations(self):
@@ -110,6 +113,18 @@ class OrganisationPartnerHierarchyTest(TestCase):
     def test_unauthenticated_cannot_edit(self):
         r = self.client.patch(f"/api/organisations/{self.parent.slug}/", {"name": "Hacked"}, format="json")
         self.assertIn(r.status_code, (401, 403))
+
+    def test_member_details_only_for_editors(self):
+        self.member.email = "alice@example.com"
+        self.member.save()
+        self.assertEqual(self.client.get(f"/api/organisations/{self.parent.slug}/").status_code, 403)
+        self.client.force_authenticate(self.outsider)
+        body = self.client.get(f"/api/organisations/{self.parent.slug}/").json()
+        self.assertEqual(body["members"], [])
+        self.assertEqual(body["member_count"], 1)
+        self.client.force_authenticate(self.member)
+        body = self.client.get(f"/api/organisations/{self.parent.slug}/").json()
+        self.assertEqual([m["email"] for m in body["members"]], ["alice@example.com"])
 
     def test_outsider_cannot_edit(self):
         self.client.force_authenticate(self.outsider)

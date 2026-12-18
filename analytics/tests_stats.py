@@ -197,6 +197,7 @@ class StatsEndpointsTest(TestCase):
 class CategoryEndpointTest(TestCase):
     def setUp(self):
         self.client = APIClient()
+        self.client.force_authenticate(User.objects.get_or_create(username="viewer")[0])
         Category.objects.create(name="Theatre")
         Category.objects.create(name="Dance")
 
@@ -518,6 +519,9 @@ class PostcodeAndTicketStatsEndpointsTest(TestCase):
 class TrendBucketTest(TestCase):
     """``bucket`` switches trend endpoints between week, month and quarter."""
 
+    def setUp(self):
+        self.client.force_login(User.objects.get_or_create(username="viewer")[0])
+
     @classmethod
     def setUpTestData(cls):
         org = Organisation.objects.create(name="Bucket Org")
@@ -620,6 +624,9 @@ class EngagementEndpointTest(TestCase):
 
 
 class FreeVsPaidEndpointTest(TestCase):
+    def setUp(self):
+        self.client.force_login(User.objects.get_or_create(username="viewer")[0])
+
     """Free / paid / unknown split of events and intended attendance."""
 
     @classmethod

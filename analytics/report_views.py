@@ -8,7 +8,7 @@ from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
 from django.utils.text import slugify
 from rest_framework.decorators import api_view, permission_classes
-from rest_framework.permissions import IsAdminUser, IsAuthenticated, IsAuthenticatedOrReadOnly
+from rest_framework.permissions import IsAdminUser, IsAuthenticated
 from rest_framework.response import Response
 
 from organisations.models import Organisation
@@ -17,6 +17,9 @@ from organisations.permissions import is_org_editor
 from .models import AnomalyAlert, OrgReportSubscription
 from .queries import parse_filter_params
 from .reports import render_org_report_pdf, render_report_pdf
+
+# Reports render synchronously, so keep the range bounded.
+MAX_REPORT_DAYS = 400
 
 
 def _serialize_subscription(sub: OrgReportSubscription) -> dict:
@@ -44,17 +47,18 @@ def _serialize_anomaly(alert: AnomalyAlert) -> dict:
 
 
 @api_view(["GET", "PATCH"])
-@permission_classes([IsAuthenticatedOrReadOnly])
+@permission_classes([IsAuthenticated])
 def report_subscription(request, org_id: int) -> Response:
-    """GET/PATCH an organisation's digest cadence. Read for anyone
-    authenticated; write for staff or members of the org (or its parent)."""
+    """GET/PATCH an organisation's digest cadence. Read for any signed-in
+    user; write for staff or members of the org (or its parent)."""
     org = get_object_or_404(Organisation, pk=org_id)
-    sub, _ = OrgReportSubscription.objects.get_or_create(organisation=org)
     if request.method == "GET":
+        sub = OrgReportSubscription.objects.filter(organisation=org).first() or OrgReportSubscription(organisation=org)
         return Response(_serialize_subscription(sub))
 
     if not is_org_editor(request.user, org):
         return Response({"detail": "Only staff or org members can change this."}, status=403)
+    sub, _ = OrgReportSubscription.objects.get_or_create(organisation=org)
 
     frequency = request.data.get("frequency")
     if frequency is not None:
@@ -89,6 +93,8 @@ def download_org_report(request, org_id: int) -> HttpResponse | Response:
         )
     except ValueError:
         return Response({"detail": "Invalid date_from/date_to — expected YYYY-MM-DD."}, status=400)
+    if period_start > period_end or (period_end - period_start).days > MAX_REPORT_DAYS:
+        return Response({"detail": f"Choose a range of up to {MAX_REPORT_DAYS} days."}, status=400)
 
     pdf_bytes = render_org_report_pdf(org, period_start, period_end)
     response = HttpResponse(pdf_bytes, content_type="application/pdf")
@@ -120,7 +126,7 @@ def filtered_report_pdf(request) -> HttpResponse | Response:
 
 
 @api_view(["GET"])
-@permission_classes([IsAuthenticatedOrReadOnly])
+@permission_classes([IsAuthenticated])
 def org_anomaly_alerts(request, org_id: int) -> Response:
     """Recent week-over-week anomaly alerts already sent for this organisation.
 

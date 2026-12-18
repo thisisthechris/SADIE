@@ -23,7 +23,7 @@ from datetime import date, timedelta
 
 from django.db.models import Count, Q, Sum
 from rest_framework.decorators import api_view, permission_classes
-from rest_framework.permissions import IsAuthenticatedOrReadOnly
+from rest_framework.permissions import IsAuthenticated
 from rest_framework.request import Request
 from rest_framework.response import Response
 
@@ -92,7 +92,7 @@ _district = district_of
 
 
 @api_view(["GET"])
-@permission_classes([IsAuthenticatedOrReadOnly])
+@permission_classes([IsAuthenticated])
 def event_points(request: Request) -> Response:
     """One row per venue with coords + filtered event count.
 
@@ -138,7 +138,7 @@ def event_points(request: Request) -> Response:
 
 
 @api_view(["GET"])
-@permission_classes([IsAuthenticatedOrReadOnly])
+@permission_classes([IsAuthenticated])
 def postcode_bars(request: Request) -> Response:
     """Postcode-area totals with centroid coords for ColumnLayer extrusion."""
     p = parse_filter_params(request)
@@ -169,7 +169,7 @@ def postcode_bars(request: Request) -> Response:
 
 
 @api_view(["GET"])
-@permission_classes([IsAuthenticatedOrReadOnly])
+@permission_classes([IsAuthenticated])
 @cached_response(timeout=900)
 def network(request: Request) -> Response:
     """Tripartite org ↔ category ↔ user-cluster graph for 3d-force-graph.
@@ -253,7 +253,7 @@ def network(request: Request) -> Response:
 
 
 @api_view(["GET"])
-@permission_classes([IsAuthenticatedOrReadOnly])
+@permission_classes([IsAuthenticated])
 @cached_response(timeout=900)
 def spatiotemporal(request: Request) -> Response:
     """Flat ``[lng, lat, t_days, cat_id, event_id]`` array for the time cube.
@@ -323,7 +323,7 @@ def spatiotemporal(request: Request) -> Response:
 
 
 @api_view(["GET"])
-@permission_classes([IsAuthenticatedOrReadOnly])
+@permission_classes([IsAuthenticated])
 def event_list(request: Request) -> Response:
     """Flat per-event list with venue coords for the 2D events map.
 
@@ -379,7 +379,7 @@ def event_list(request: Request) -> Response:
 
 
 @api_view(["GET"])
-@permission_classes([IsAuthenticatedOrReadOnly])
+@permission_classes([IsAuthenticated])
 def postcode_records(request: Request) -> Response:
     """Top-N raw PostcodeAreaInteraction rows under the current filters.
 
@@ -411,7 +411,7 @@ def postcode_records(request: Request) -> Response:
 
 
 @api_view(["GET"])
-@permission_classes([IsAuthenticatedOrReadOnly])
+@permission_classes([IsAuthenticated])
 def postcode_points(request: Request) -> Response:
     """Exact geocoded full postcodes for pin visualization.
 
@@ -466,7 +466,7 @@ def postcode_points(request: Request) -> Response:
 
 
 @api_view(["GET"])
-@permission_classes([IsAuthenticatedOrReadOnly])
+@permission_classes([IsAuthenticated])
 @cached_response(timeout=900)
 def postcode_heat(request: Request) -> Response:
     """Privacy-grouped clustered postcode data for heatmap visualization.
@@ -550,7 +550,7 @@ def postcode_heat(request: Request) -> Response:
 
 
 @api_view(["GET"])
-@permission_classes([IsAuthenticatedOrReadOnly])
+@permission_classes([IsAuthenticated])
 def postcode_districts(request: Request) -> Response:
     """Postcode-district summary with optional org breakdown.
 
@@ -610,7 +610,7 @@ def postcode_districts(request: Request) -> Response:
 
 
 @api_view(["GET"])
-@permission_classes([IsAuthenticatedOrReadOnly])
+@permission_classes([IsAuthenticated])
 def postcode_ticket_districts(request: Request) -> Response:
     """Postcode-district ticket-volume summary with optional org breakdown.
 
@@ -686,7 +686,7 @@ def postcode_ticket_districts(request: Request) -> Response:
 
 
 @api_view(["GET"])
-@permission_classes([IsAuthenticatedOrReadOnly])
+@permission_classes([IsAuthenticated])
 def postcode_ticket_summary(request: Request) -> Response:
     """Headline ticket-volume KPIs, party-size distribution, and top postcodes.
 
@@ -744,7 +744,7 @@ def postcode_ticket_summary(request: Request) -> Response:
 
 
 @api_view(["GET"])
-@permission_classes([IsAuthenticatedOrReadOnly])
+@permission_classes([IsAuthenticated])
 def postcode_ticket_records(request: Request) -> Response:
     """Top-N raw PostcodeTicketPurchase rows under the current filters.
 
@@ -864,7 +864,7 @@ def _postcode_flows_from_events(p, selected: str) -> dict | None:
 
 
 @api_view(["GET"])
-@permission_classes([IsAuthenticatedOrReadOnly])
+@permission_classes([IsAuthenticated])
 def postcode_flows(request: Request) -> Response:
     """Postcode-district → venue flow data for the pathway map.
 
@@ -1048,7 +1048,7 @@ def _visitor_sequences(p, *, max_visitors: int, max_steps: int) -> list[tuple[st
 
 
 @api_view(["GET"])
-@permission_classes([IsAuthenticatedOrReadOnly])
+@permission_classes([IsAuthenticated])
 @cached_response(timeout=900)
 def journeys_paths(request: Request) -> Response:
     """Per-visitor ordered journeys as GeoJSON LineStrings + step lists.
@@ -1093,7 +1093,7 @@ def journeys_paths(request: Request) -> Response:
 
 
 @api_view(["GET"])
-@permission_classes([IsAuthenticatedOrReadOnly])
+@permission_classes([IsAuthenticated])
 @cached_response(timeout=900)
 def journeys_flows(request: Request) -> Response:
     """Aggregated venue→venue movement flows across all visitors.
@@ -1282,7 +1282,7 @@ def _postcode_event_sequences(p, *, max_steps: int) -> list[tuple[str, list[dict
 
 
 @api_view(["GET"])
-@permission_classes([IsAuthenticatedOrReadOnly])
+@permission_classes([IsAuthenticated])
 def postcode_pathways(request: Request) -> Response:
     """Venue→venue connections derived from postcode-cohort event sequences.
 
@@ -1390,7 +1390,7 @@ def postcode_pathways(request: Request) -> Response:
 
 
 @api_view(["GET"])
-@permission_classes([IsAuthenticatedOrReadOnly])
+@permission_classes([IsAuthenticated])
 def org_connections(request: Request) -> Response:
     """Organisation-to-organisation shared-visitor flow graph on a map.
 
