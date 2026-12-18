@@ -151,9 +151,9 @@ python manage.py generate_synthetic_data
 
 ## Deploying to Render
 
-`render.yaml` (repo root) is a [Render Blueprint](https://render.com/docs/blueprint-spec) that deploys a full, standalone instance of SADIE — including the partner CSV test dataset — to [Render](https://render.com). It's entirely independent of the Docker Compose / Portainer / GHCR deployment above; neither setup depends on or affects the other.
+`render.yaml` (repo root) is a [Render Blueprint](https://render.com/docs/blueprint-spec) that deploys SADIE — including the partner CSV test dataset — to [Render](https://render.com). Render is SADIE's only production environment; it builds from the root `Dockerfile` and redeploys automatically on every push to `main`. The Docker Compose files are for local development and the demo only.
 
-**What it provisions** (Frankfurt region, paid Starter-tier throughout, ~$51/mo — see cost breakdown in the Blueprint's comments): a Postgres database, a Key Value (Redis) instance for Celery, a Docker web service running Django/gunicorn (with a 5GB persistent disk for uploaded media), two Docker background workers (Celery worker + beat), and a Static Site serving the built React SPA — which replaces nginx's job of reverse-proxying `/api/`, `/accounts/`, etc. via rewrite rules instead.
+**What it provisions** (Frankfurt region, paid Starter-tier throughout, ~$51/mo — see cost breakdown in the Blueprint's comments): a Postgres database, a Key Value (Redis) instance for Celery, a Docker web service running Django/gunicorn (with a 5GB persistent disk for uploaded media), two Docker background workers (Celery worker + beat), and a Static Site serving the built React SPA, which proxies `/api/`, `/accounts/`, etc. to the web service via rewrite rules.
 
 **Deploy:**
 

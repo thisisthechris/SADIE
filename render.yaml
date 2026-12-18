@@ -1,18 +1,15 @@
-# render.yaml — Render Blueprint for a standalone SADIE deployment (Frankfurt,
+# render.yaml — Render Blueprint for SADIE's production deployment (Frankfurt,
 # paid Starter-tier services).
 #
-# This is a fully independent deployment target. It does NOT replace, modify,
-# or depend on the existing Docker Compose / Portainer / GHCR stack
-# (docker-compose.yml, docker-compose.prod.yml, docker-compose.demo.yml,
-# nginx/, .github/workflows/deploy.yml) — that stack is left entirely as-is.
 # Render builds directly from this repo's root Dockerfile via git-based Docker
-# builds, rather than pulling the GHCR images deploy.yml produces.
+# builds and auto-deploys on every push to main. The Docker Compose files are
+# for local development and the demo only.
 #
 # Deploy: Render Dashboard -> New -> Blueprint -> connect this repo -> Render
 # parses this file -> fill in the prompted secrets (Mailgun keys, superuser
 # credentials, optionally a MapTiler key) -> Deploy Blueprint.
 #
-# Architecture (a Render Static Site + rewrite routes replaces nginx's job):
+# Architecture (a Render Static Site + rewrite routes front the Django API):
 #   sadie-frontend      — Static Site. Serves the built React SPA and rewrites
 #                         dynamic paths (/api/*, /accounts/*, etc.) to sadie-web.
 #   sadie-web           — Docker web service (Django/gunicorn). Public.
@@ -204,7 +201,7 @@ services:
     buildCommand: npm ci && npm run build
     staticPublishPath: dist
     routes:
-      # Dynamic backend paths (mirrors nginx/default.conf's proxy rules).
+      # Dynamic backend paths, proxied to sadie-web.
       # These MUST come before the SPA catch-all below (first match wins).
       - type: rewrite
         source: /api/*
