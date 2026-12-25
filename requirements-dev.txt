@@ -1,4 +1,4 @@
-ruff==0.17.3
+ruff==0.17.8
 
 # Test tooling for mcp_server/tests.py (pytest-style, factory-boy based)
 pytest==9.2.0
@@ -8,5 +8,5 @@ pytest-django==4.14.0
 # requests: required for both builders (Overpass + boundary download)
 requests==2.34.2
 # geopandas/shapely: optional — only for ODL shapefile input or --tolerance
-geopandas==1.2.0
+geopandas==1.2.1
 shapely==2.2.0
